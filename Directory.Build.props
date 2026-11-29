@@ -1,0 +1,27 @@
+<Project>
+
+  <!--
+    Path to the SPT install (the folder that contains BepInEx, EscapeFromTarkov_Data
+    and SPT_Runtime). Override in one of three ways:
+
+      1. environment variable:   set SPT_DIR=D:\SPT
+      2. command line:           dotnet build -p:SPTDir="D:\SPT"
+      3. edit the fallback below (not recommended for a shared clone)
+
+    Default expects a standard install in C:\SPT.
+  -->
+  <PropertyGroup>
+    <SPTDir Condition="'$(SPTDir)' == '' and '$(SPT_DIR)' != ''">$(SPT_DIR)</SPTDir>
+    <SPTDir Condition="'$(SPTDir)' == ''">C:\SPT</SPTDir>
+    <SPTServerDir>$(SPTDir)\SPT_Runtime</SPTServerDir>
+    <SPTManagedDir>$(SPTDir)\EscapeFromTarkov_Data\Managed</SPTManagedDir>
+    <SPTBepInExCoreDir>$(SPTDir)\BepInEx\core</SPTBepInExCoreDir>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>

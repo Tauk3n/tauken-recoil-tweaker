@@ -1,0 +1,34 @@
+Tauken's Recoil Tweaker 1.0.0 — installation
+============================================
+
+Copy the folders from the archive into your SPT folder (replace existing files):
+
+  BepInEx\plugins\TaukenRecoilTweakerClient\  ->  <SPT>\BepInEx\plugins\TaukenRecoilTweakerClient\
+  SPT_Runtime\user\mods\TaukenRecoilTweaker\  ->  <SPT>\SPT_Runtime\user\mods\TaukenRecoilTweaker\
+
+(if your runtime folder has a different name, look for user\mods next to SPT.Server.exe)
+
+Restart the server and the game. Check user\logs\spt\spt*.log for the line:
+  [RecoilTweaker] baseline captured for ... templates
+
+In-game settings: press F12 -> "Tauken's Recoil Tweaker - in-game settings".
+
+  General
+    Mod enabled            turn the whole mod off (vanilla recoil comes back)
+    Apply to every weapon  off = only your own shots are changed (bots and loot stay vanilla)
+                           on  = every weapon in the game is rescaled, bot weapons included
+
+  Recoil
+    Horizontal recoil, Vertical recoil, Ergonomics, Dispersion,
+    Camera kick, Aim sway, Convergence
+
+Changes apply instantly, without keys or confirmations: you can shoot in the hideout
+shooting range and feel the difference right away, no raid restart needed.
+
+Without the client part (server only) the mod still works through config.jsonc, but values
+are applied in global mode only and are picked up on server restart.
+
+Uninstall: delete BepInEx\plugins\TaukenRecoilTweakerClient,
+SPT_Runtime\user\mods\TaukenRecoilTweaker and BepInEx\config\tauken.recoil.tweaker.client.cfg.
+
+More details in README.md.

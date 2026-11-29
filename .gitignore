@@ -1,0 +1,27 @@
+# Build output
+bin/
+obj/
+artifacts/
+dist/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# NuGet
+.nuget/
+packages/
+*.nupkg
+
+# OS / misc
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local SPT references (never commit game assemblies)
+lib/
+*.dll
+!src/**/*.dll
