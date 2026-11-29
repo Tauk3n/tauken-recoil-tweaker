@@ -1,34 +1,48 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>RecoilTweaker</AssemblyName>
     <RootNamespace>RecoilTweaker</RootNamespace>
-    <LangVersion>latest</LangVersion>
-    <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <OutputPath>..\..\artifacts\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
-    <NoWarn>$(NoWarn);CS8632</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="SPTarkov.Server.Core">
-      <HintPath>$(SPTServerDir)\SPTarkov.Server.Core.dll</HintPath>
+    <Reference Include="BepInEx">
+      <HintPath>$(SPTBepInExCoreDir)\BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="SPTarkov.DI">
-      <HintPath>$(SPTServerDir)\SPTarkov.DI.dll</HintPath>
+    <Reference Include="0Harmony">
+      <HintPath>$(SPTBepInExCoreDir)\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="SPTarkov.Common">
-      <HintPath>$(SPTServerDir)\SPTarkov.Common.dll</HintPath>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(SPTManagedDir)\Assembly-CSharp.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="SemanticVersioning">
-      <HintPath>$(SPTServerDir)\SemanticVersioning.dll</HintPath>
+    <Reference Include="Comfort">
+      <HintPath>$(SPTManagedDir)\Comfort.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(SPTManagedDir)\Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(SPTManagedDir)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(SPTManagedDir)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(SPTManagedDir)\UnityEngine.IMGUIModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

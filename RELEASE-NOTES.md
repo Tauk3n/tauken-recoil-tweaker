@@ -1,37 +1,37 @@
-## Tauken's Recoil Tweaker 1.0.0 — SPT 4.1.6
+# Tauken's Recoil Tweaker 2.0.0
 
-A C# port of **SPT_Recoil_Standalone 3.11.x** (by watsy & sons) to the SPT 4.x server, with
-an in-game settings menu: move a slider in **F12** and feel the change in the shooting range
-immediately — no config editing, no restarts.
+Client-only rewrite: the server component is gone, and every weapon can now have its own feel.
 
-### What you get
+## Highlights
 
-- **Personal mode (default):** weapon templates stay vanilla; only *your own shots* are
-  adjusted. Bots, loot and traders are untouched, and stash/modding stats stay vanilla.
-- **Global mode:** server-side rescale of every weapon template (visible after a game restart).
-- **F12 sliders:** horizontal recoil, vertical recoil, ergonomics, dispersion, camera kick,
-  aim sway, convergence — applied live, saved to `config.jsonc` with its comments preserved.
-- `Mod enabled = off` restores vanilla recoil on the server and in the running game.
+- **Per-weapon profiles.** Take a weapon in hands, dial in what you like, click **Set changes** -
+  those values are remembered for that weapon and loaded again whenever you come back to it.
+- **Presets.** `Vanilla` (everything 1.0), `Soft` (a calmer starting point), `Custom` (turns on by
+  itself as soon as you move a slider).
+- **No keybinds, no config files.** Everything happens inside the F12 window, like in every other
+  BepInEx mod.
+- **Only you.** Multipliers are applied around your own recoil calculations and restored right
+  after, so bots, loot, traders and the item database stay exactly vanilla.
 
-### Installation
+## Tuning options
 
-1. Copy `BepInEx/` and `SPT_Runtime/` from the archive into your SPT folder (merge/replace).
-2. Restart the server and the game.
-3. Press F12 → *Tauken's Recoil Tweaker - in-game settings*.
+Vertical recoil, horizontal recoil, dispersion, camera kick, aim sway, convergence and ergonomics.
+`1.0` = untouched, lower is softer, higher is harsher.
 
-Requires SPT 4.1.6 and the BepInEx that ships with it. No other mods needed.
+## Upgrade notes
 
-### Files
+If you used 1.0.0, delete both of these before installing 2.0.0:
 
-| File | SHA256 |
-|---|---|
-| `RecoilTweaker.dll` (server) | `FDB819D711CDB8E11DD43CB158453A449293549B10917314E7B85E93FC07AC71` |
-| `RecoilTweakerClient.dll` (client) | `2F4395144AEA474734B4D27A8FBA16D99733A45B4C3A6A41760A5A656B44F68E` |
+- `BepInEx/plugins/TaukenRecoilTweakerClient/`
+- `SPT_Runtime/user/mods/TaukenRecoilTweaker/`
 
-The archive is built from the `v1.0.0` tag by `build.ps1` + `package.ps1`; the same hashes are
-printed by the build script, so anyone can rebuild and compare.
+This release reuses the client plugin id, so the old client folder must go; the server folder is
+simply no longer needed.
 
-### Credits
+## Download
 
-Original mod: **watsy & son** — `SPT_Recoil_Standalone` for SPT 3.11 (MIT).
-SPT 4.x port and the client part: **Tauken**. Licensed under MIT.
+`TaukenRecoilTweaker-2.0.0.zip` - see the assets below.
+
+## Credits
+
+Inspired by Recoil Standalone (watsy & son) for SPT 3.11.

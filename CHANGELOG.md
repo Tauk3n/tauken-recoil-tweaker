@@ -1,36 +1,35 @@
 # Changelog
 
 All notable changes to this project are documented here.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-versioning follows [Semantic Versioning](https://semver.org/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-11-29
+
+### Changed
+
+- Rewritten as a **client-side only** BepInEx plugin. The server mod, its HTTP routes and its
+  `config.jsonc` are gone; the mod no longer has a server-side component at all.
+- A separate profile **per weapon template**: take a weapon in hands, tune it, and its values are
+  remembered for that weapon.
+- Profiles are loaded automatically when you switch weapons; weapons without a profile stay `Vanilla`.
+- Presets `Vanilla` / `Soft` / `Custom`; `Custom` switches on as soon as you move a slider.
+- Changes are applied only by the **Set changes** button inside the F12 window - no keybinds.
+- Multipliers are borrowed around the local player's recoil calculations and restored immediately,
+  so bots, loot, traders and the item database stay vanilla.
+- `weapons.json` is stored next to the mod DLL in `BepInEx/plugins/RecoilTweaker/`.
+
+### Removed
+
+- `Apply to every weapon`, `Apply key` (F9), `Auto apply on change`, `Reset key` (F10) and `Server url`.
+- The server component and its per-profile config file.
 
 ## [1.0.0] - 2026-11-29
 
-First public release for SPT 4.1.6.
-
 ### Added
 
-- Port of `SPT_Recoil_Standalone 3.11.x` (watsy & son) to the SPT 4.x C# server:
-  `RecoilForceUp`, `RecoilForceBack`, `RecolDispersion`, `RecoilCamera`, `Ergonomics`,
-  plus the global `Aiming.RecoilConvergenceMult` and `Aiming.AimProceduralIntensity`.
-- Personal mode (default): Harmony prefixes/postfixes on
-  `NewRecoilShotEffect.RecalculateRecoilParamsOnChangeWeapon` and
-  `OldRecoilShotEffect.RecalculateRecoilParamsOnChangeWeapon` swap recoil values only for the
-  local player's shot and restore the template immediately, so bots, loot and traders stay vanilla.
-- Ergonomics in personal mode applies to the player only (`FirearmController.TotalErgonomics`).
-- Global mode (`Apply to every weapon`): server-side rescale of every weapon template,
-  applied from a captured baseline so repeated applies never drift.
-- In-game F12 menu (BepInEx ConfigurationManager) with sliders; changes apply live in the
-  running game and are saved to `config.jsonc` without losing comments.
-- HTTP routes on the local server: `/recoil/apply`, `/recoil/state`, `/recoil/reset`.
-- `Mod enabled = off` restores vanilla values on the server and in the running game.
+- First public release: server-side recoil multipliers plus live in-game settings from F12.
+- Personal mode: only your own shots were modified, bots and loot stayed vanilla.
 
-### Notes
-
-- The client never rescales weapon templates: stats in the stash and in the modding screen
-  always come from the server and stay vanilla. Global mode is server-side and becomes
-  visible after a game restart.
-- `aimStability` and `mouseSensitivity` from the 3.11 mod were removed in SPT 4.x and are
-  not part of the config.
-
+[2.0.0]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v2.0.0
 [1.0.0]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v1.0.0

@@ -1,8 +1,0 @@
-﻿{
-  "name": "tauken-recoil-tweaker",
-  "version": "1.0.0",
-  "author": "Tauken",
-  "license": "MIT",
-  "sptVersion": "~4.1.6",
-  "description": "Recoil, camera kick, sway and convergence multipliers with live in-game (F12) tuning."
-}

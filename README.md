@@ -1,223 +1,116 @@
-# Tauken's Recoil Tweaker — SPT 4.1.6
+# Tauken's Recoil Tweaker
 
-Version 1.0.0.
+A client-side recoil tuner for **SPT 4.1.6**. It keeps a separate profile **per weapon** and
+applies it only to **your own** shots: bots, loot, traders and the item database stay vanilla.
 
-Source: https://github.com/Tauk3n/tauken-recoil-tweaker
+Nothing is written to the game database. Multipliers are borrowed around the local player's
+recoil calculations and restored immediately afterwards, so no item is left modified.
 
-A C# port of `SPT_Recoil_Standalone 3.11.x` (by watsy & sons) to the SPT 4.x server,
-plus an in-game settings menu (F12) that applies changes immediately — no config editing,
-no restarts, no key presses.
+*Inspired by Recoil Standalone (watsy & son) for SPT 3.11.*
 
-## What's inside
+---
 
-| Part | Where it goes | What it does |
-|---|---|---|
-| `SPT_Runtime/user/mods/TaukenRecoilTweaker/` | server | stores the settings; in global mode rescales weapon templates |
-| `BepInEx/plugins/TaukenRecoilTweakerClient/` | client | F12 menu, sends values to the server and applies them live in the running game |
+## What it does
 
-The client part is optional: without it the mod still works from `config.jsonc`
-(global mode only).
+| Multiplier | What it changes |
+|---|---|
+| Vertical recoil | Upward kick of the weapon (`RecoilForceUp`) |
+| Horizontal recoil | Sideways kick (`RecoilForceBack`) |
+| Dispersion | Spread added per shot (`RecolDispersion`) |
+| Camera kick | Camera punch (`RecoilCamera`) |
+| Aim sway | Sight drift while aiming (`AimProceduralIntensity`, scaled for you only) |
+| Convergence | How fast the weapon settles after a shot (`RecoilReturnSpeedHandRotation`) |
+| Ergonomics | Handling of the weapon in your hands (`TotalErgonomics`, scaled for you only) |
 
-## Requirements
+`1.0` = untouched. Lower = softer, higher = harsher. Range is `0.05 ... 3.0`.
 
-- SPT 4.1.6 (SPTarkov.Server.Core 4.1.6).
-- BepInEx 5.4.23.x and Harmony (0Harmony) for the client part — both ship with SPT.
-- No other mods required. No conflicts with SAIN, MoreBots or Realism: the mod does not
-  touch AI, and in personal mode it does not touch weapon templates at all.
+## How the per-weapon part works
 
-## Two modes
+* Every weapon template id has its own profile, stored in
+  `BepInEx/plugins/RecoilTweaker/weapons.json` - right next to the mod DLL, so the whole mod lives in one folder.
+* Take a weapon in hands: its saved profile (or `Vanilla`, if it has none) is loaded into the F12 menu.
+* Change the sliders and click the **Set changes** button right there in the F12 window: the values are
+  applied now and remembered for that weapon.
+* Switch to another weapon: that weapon's own profile is loaded. Switch back: your previous values are still there.
+* Nothing is applied until you click **Set changes** - moving sliders alone changes nothing.
 
-**Personal mode (default): `Apply to every weapon = off`.**
-The server leaves weapon templates completely vanilla. The client plugin adjusts the recoil
-of **your own shots only**, at the moment the shot is calculated. Bot weapons, loot on the
-floor, trader stock and other players' guns stay fully vanilla. Ergonomics works the same
-way: it is intercepted when your weapon handling is calculated, so no template is modified.
-Weapon stats in the stash and in the modding screen are always vanilla.
+## Presets
 
-**Global mode: `Apply to every weapon = on`.**
-The server rescales the templates of every weapon in the game, bots included. Use it if you
-want weapons to be lighter in their actual properties (ergonomics, numbers in the stash),
-not just in the feel of shooting. Global mode is applied on the server, so its effect becomes
-visible after a game restart.
+* `Vanilla` - everything `1.0`.
+* `Soft` - the classic recoil-mod values: vertical `0.8`, horizontal `0.7`, dispersion `0.85`,
+  camera `0.85`, sway `0.75`, convergence `1.0`, ergonomics `1.0`.
+* `Custom` - switches on automatically as soon as you move any slider yourself.
+
+## F12 layout
+
+```
+Tauken's Recoil Tweaker
+1. General
+   Mod enabled                    (on/off)
+2. Weapon
+   Preset                         (Vanilla / Soft / Custom)
+   Vertical recoil
+   Horizontal recoil
+   Dispersion
+   Camera kick
+   Aim sway
+   Convergence
+   Ergonomics
+   Set changes                    [ button ]
+```
+
+There are no keybinds: everything is done inside the F12 window.
 
 ## Installation
 
-1. Copy the folders from the archive into your SPT folder, replacing existing files:
+1. Install **BepInEx 5.4.23.x** for SPT 4.1.6 (it ships with SPT).
+2. Copy the `BepInEx` folder from the archive over your SPT root, so that you get
+   `BepInEx/plugins/RecoilTweaker/RecoilTweaker.dll`.
+3. Remove the old `BepInEx/plugins/TaukenRecoilTweakerClient/` folder and the old
+   `SPT_Runtime/user/mods/TaukenRecoilTweaker/` folder if you had the previous version:
+   this build replaces them and uses the same plugin id.
+4. Start the game, press `F12`, open **Tauken's Recoil Tweaker**.
 
-```
-BepInEx\plugins\TaukenRecoilTweakerClient\  ->  <SPT>\BepInEx\plugins\TaukenRecoilTweakerClient\
-SPT_Runtime\user\mods\TaukenRecoilTweaker\  ->  <SPT>\SPT_Runtime\user\mods\TaukenRecoilTweaker\
-```
+No server-side component, no dependency on other mods.
 
-(if your runtime folder has a different name, look for `user\mods` next to `SPT.Server.exe`)
+## Removal
 
-2. Restart the server and the game.
-3. Check the server log `user/logs/spt/spt*.log` for:
+Delete `BepInEx/plugins/RecoilTweaker/` (it holds the DLL, the README and your `weapons.json`)
+and, if you want a clean slate, `BepInEx/config/tauken.recoil.tweaker.client.cfg`.
 
-```
-[RecoilTweaker] baseline captured for 3315 templates
-[RecoilTweaker] personal mode: templates left vanilla (3315 captured), only your own shots are modified by the client
-```
+## How it is implemented
 
-### Uninstall
+* `NewRecoilShotEffect` / `OldRecoilShotEffect.RecalculateRecoilParamsOnChangeWeapon` - prefix scales
+  the template fields, postfix (and a finalizer, for safety) restores them.
+* `ShotEffector.CalculateRecoilParameters` - same borrow-and-restore for `RecolDispersion`.
+* `ProceduralWeaponAnimation.get_IntensityByAiming` - postfix scales the value for the local player.
+* `Player.FirearmController.get_TotalErgonomics` - postfix scales the value for the local player.
+* Convergence is rebuilt from the template and the global aiming config whenever you click
+  **Set changes**, and the game's own recoil recalculation is triggered right away.
 
-Delete `BepInEx\plugins\TaukenRecoilTweakerClient`, `SPT_Runtime\user\mods\TaukenRecoilTweaker`
-and `BepInEx\config\tauken.recoil.tweaker.client.cfg`.
-
-## In-game settings (F12)
-
-Open the game, go to the hideout (shooting range) or a raid, press **F12** and open the
-section **Tauken's Recoil Tweaker - in-game settings**.
-
-```
-General
-  Mod enabled            on/off   — turn the whole mod off: vanilla recoil comes back
-  Apply to every weapon  on/off   — off: your own shots only; on: every weapon in the game
-
-Recoil
-  Horizontal recoil      0.7      — horizontal kick (RecoilForceBack)
-  Vertical recoil        0.8      — vertical kick (RecoilForceUp)
-  Ergonomics             1.0      — weapon handling (personal mode: yours only)
-  Dispersion             0.85     — spread per shot (RecolDispersion)
-  Camera kick            0.85     — camera punch (RecoilCamera)
-  Aim sway               0.5      — aim drift (global AimProceduralIntensity)
-  Convergence            1.0      — convergence (global RecoilConvergenceMult)
-```
-
-Values are multipliers: `0.5` = half, `1` = vanilla. About one second after the last change
-the values are sent to the server and applied in the running game, so you can feel the
-difference immediately, without leaving the hideout. A notification
-`Recoil: live update, ...` confirms it.
-
-`Mod enabled = off` restores vanilla recoil both on the server and in the running game
-(notification `Recoil: mod disabled, vanilla recoil restored`); the slider values are kept,
-so turning it back on applies them again.
-
-Client settings live in `BepInEx/config/tauken.recoil.tweaker.client.cfg`.
-The server address is fixed: `https://127.0.0.1:6969` (local SPT server).
-
-## Server config
-
-`user/mods/TaukenRecoilTweaker/config.jsonc` — the same values as in F12, read on server
-start. When you change values from the game, only the numbers and flags in this file are
-updated; the comments are preserved.
-
-```jsonc
-{
-  "enabled": true,              // false = mod disabled, vanilla recoil
-  "applyToAllWeapons": false,   // false = personal mode (your shots only), true = every weapon in the game
-  "verticalMultiplier": 0.8,    // vertical kick
-  "horizontalMultiplier": 0.7,  // horizontal kick
-  "dispersionMultiplier": 0.85, // spread per shot
-  "cameraMultiplier": 0.85,     // camera punch
-  "convergenceMultiplier": 1.0, // convergence (global RecoilConvergenceMult)
-  "swayIntensity": 0.5,         // aim drift (global AimProceduralIntensity)
-  "ergonomicsMultiplier": 1.0   // weapon handling
-}
-```
-
-In global mode the log line looks like `matched 3315, modified 271, ..., all templates`.
-
-## How it works
-
-- **Personal mode (client):** Harmony prefixes/postfixes on
-  `NewRecoilShotEffect.RecalculateRecoilParamsOnChangeWeapon` and
-  `OldRecoilShotEffect.RecalculateRecoilParamsOnChangeWeapon`. For the local player's
-  firearm only, the weapon template's `RecoilForceUp`, `RecoilForceBack` and `RecoilCamera`
-  are scaled for the duration of that call and restored immediately afterwards. Ergonomics
-  is intercepted on `FirearmController.TotalErgonomics`. Aim sway and convergence are
-  written into the player's own `AimingConfiguration` (`AimProceduralIntensity`,
-  `RecoilConvergenceMult`) on top of the captured vanilla baseline, then the recoil effect
-  cache is refreshed with `ShotEffector.OnWeaponParametersChanged()`.
-- **Global mode (server):** the server captures a baseline of all weapon templates on load
-  and writes `baseline × multiplier` into the live templates (RecoilForceUp, RecoilForceBack,
-  RecolDispersion, RecoilCamera, Ergonomics) and into the two global aiming values.
-  `Mod enabled = off` restores the baseline, so the operation is idempotent and never drifts.
+Every patch checks that the call belongs to the local player, so nothing leaks to AI.
 
 ## Limitations
 
-- Only `RecoilForceUp`, `RecoilForceBack`, `RecolDispersion`, `Ergonomics` and `RecoilCamera`
-  of an item are touched, plus two global aiming values (`Aiming.RecoilConvergenceMult`,
-  `Aiming.AimProceduralIntensity`). SPT 4.x no longer has per-item `Convergence`/`AimSway`
-  fields.
-- In personal mode ergonomics changes only for you; the number shown on the item in the stash
-  stays vanilla, because the UI reads the template, not the runtime value.
-- `Aim sway` and `Convergence` are global aiming parameters: in personal mode they are
-  applied to your player only and do not affect bots, but they are global by nature.
-- `aimStability` and `mouseSensitivity` from the 3.11 mod were removed from SPT 4.x, so they
-  are no longer in the config.
-- Values are clamped to 0.05…5; invalid values fall back to the default.
+* Client-side only: it cannot change what the server sends to other players - and it does not need to.
+* Sway and ergonomics are global values in the engine; they are scaled per call for the local player only.
+* Your profile is bound to the weapon template, not to the exact instance: two identical rifles share the same values.
+* `weapons.json` sits next to the DLL in `BepInEx/plugins/RecoilTweaker/`; the BepInEx `.cfg` with the
+  sliders stays in the standard `BepInEx/config/` folder, as every BepInEx mod does.
+* Profiles are read when the weapon is taken in hands, so the F12 menu always shows the weapon you are holding.
 
 ## Changelog
 
-**1.0.0** — first public release for SPT 4.1.6.
+### 2.0.0
+* Rewritten as a **client-side only** mod: the server component, its routes and `config.jsonc` are gone.
+* A separate profile **per weapon**: take a rifle in hands, tune it, and its values are remembered.
+* Profiles are loaded automatically when you switch weapons; unconfigured weapons stay `Vanilla`.
+* Presets `Vanilla` / `Soft` / `Custom`; `Custom` switches on as soon as you move a slider.
+* Changes are applied only by the **Set changes** button inside the F12 window - no keybinds.
+* Multipliers are borrowed around your own recoil calculations and restored immediately, so bots,
+  loot, traders and the item database stay exactly vanilla.
+* `weapons.json` is stored next to the mod DLL in `BepInEx/plugins/RecoilTweaker/`.
+* Removed `Apply to every weapon`, `Apply key`, `Auto apply on change`, `Reset key` and `Server url`.
 
-- Port of `SPT_Recoil_Standalone 3.11.x` to the SPT 4.x C# server: `RecoilForceUp`,
-  `RecoilForceBack`, `RecolDispersion`, `RecoilCamera`, `Ergonomics` + global
-  `RecoilConvergenceMult` and `AimProceduralIntensity`.
-- Personal mode by default: only the player's shots are modified, weapon templates stay vanilla.
-- Global mode (`Apply to every weapon`) rescales the templates of every weapon.
-- Ergonomics in personal mode applies to the player only (`FirearmController.TotalErgonomics`).
-- F12 menu with sliders; changes apply instantly, no restarts, no key bindings.
-- Settings are stored in `config.jsonc` with comments; editing from the game changes numbers only.
-- `Mod enabled = off` restores vanilla values on the server and in the running game.
-- Note: the client does not rescale weapon templates. Stash and modding stats are always
-  vanilla, because templates come from the server; personal mode only changes your own shots.
-  Global mode rescales templates on the server and becomes visible after a game restart.
-
-## Credits and license
-
-MIT, same as the original. Original mod — watsy & son (`SPT_Recoil_Standalone` for SPT 3.11).
-SPT 4.x port and the client part — Tauken.
-
-## Building from source
-
-The mod is not built against NuGet packages: it references the assemblies of an installed
-SPT 4.1.6, so a local game installation is required.
-
-```
-Requirements
-  .NET 10 SDK                    https://dotnet.microsoft.com/download
-  SPT 4.1.6 installed            (BepInEx, EscapeFromTarkov_Data, SPT_Runtime)
-
-Build
-  set SPT_DIR=D:\SPT             :: or pass -SPTDir D:\SPT
-  .\build.ps1
-
-  # or directly
-  dotnet build src\RecoilTweaker\RecoilTweaker.csproj       -c Release
-  dotnet build src\RecoilTweakerClient\RecoilTweakerClient.csproj -c Release
-
-Pack
-  .\package.ps1 -Version 1.0.0
-```
-
-The SPT folder is resolved in this order: `-SPTDir` parameter → `SPT_DIR` environment
-variable → the fallback in `Directory.Build.props` (`C:\SPT`). Output DLLs are copied to
-`artifacts/`, the installable archive is written to `dist/`.
-
-## Repository layout
-
-```
-src/RecoilTweaker/          server mod (net10.0, IOnLoad + StaticRouter)
-src/RecoilTweakerClient/    BepInEx client plugin (netstandard2.1, F12 menu + Harmony patches)
-packaging/                  files shipped inside the mod folder (config.jsonc, package.json, INSTALL.txt)
-docs/DEFAULT-SETTINGS.md    every setting, its default, range and effect
-build.ps1, package.ps1      build and pack scripts
-Directory.Build.props       resolves the SPT install path for both projects
-```
-
-## Verifying a build
-
-Every release artifact is built from a tagged commit by the scripts above. The DLLs in
-`artifacts/` are deterministic builds, and their SHA256 hashes are printed by `build.ps1`.
-To check that a downloaded archive matches this source:
-
-1. Check out the release tag, e.g. `git checkout v1.0.0`.
-2. Run `.\build.ps1 -SPTDir <your SPT folder>`.
-3. Compare the SHA256 of `artifacts/RecoilTweaker.dll` and `artifacts/RecoilTweakerClient.dll`
-   with the hashes listed in the release notes.
-
-If you only want to inspect the code, nothing has to be installed: the two source files
-(`src/RecoilTweaker/RecoilTweakerMod.cs`, `src/RecoilTweakerClient/RecoilTweakerClientPlugin.cs`)
-contain the whole mod.
+### 1.0.0
+* First public release: server-side multipliers plus live in-game settings from F12.

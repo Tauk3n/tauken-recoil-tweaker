@@ -1,34 +1,13 @@
-Tauken's Recoil Tweaker 1.0.0 — installation
-============================================
+Tauken's Recoil Tweaker - 2.0.0 for SPT 4.1.6
 
-Copy the folders from the archive into your SPT folder (replace existing files):
+1. Coming from the previous version (1.0.0): delete BepInEx/plugins/TaukenRecoilTweakerClient/
+   and SPT_Runtime/user/mods/TaukenRecoilTweaker/ before installing this one.
+2. Copy the BepInEx folder from this archive into your SPT root.
+   Result: <SPT>/BepInEx/plugins/RecoilTweaker/RecoilTweaker.dll
+3. Start the game and press F12, open "Tauken's Recoil Tweaker".
+4. Take a weapon in hands, tune the sliders, click the "Set changes" button.
+   The values are saved per weapon in BepInEx/plugins/RecoilTweaker/weapons.json,
+   right next to the mod, so the whole mod lives in one folder.
 
-  BepInEx\plugins\TaukenRecoilTweakerClient\  ->  <SPT>\BepInEx\plugins\TaukenRecoilTweakerClient\
-  SPT_Runtime\user\mods\TaukenRecoilTweaker\  ->  <SPT>\SPT_Runtime\user\mods\TaukenRecoilTweaker\
-
-(if your runtime folder has a different name, look for user\mods next to SPT.Server.exe)
-
-Restart the server and the game. Check user\logs\spt\spt*.log for the line:
-  [RecoilTweaker] baseline captured for ... templates
-
-In-game settings: press F12 -> "Tauken's Recoil Tweaker - in-game settings".
-
-  General
-    Mod enabled            turn the whole mod off (vanilla recoil comes back)
-    Apply to every weapon  off = only your own shots are changed (bots and loot stay vanilla)
-                           on  = every weapon in the game is rescaled, bot weapons included
-
-  Recoil
-    Horizontal recoil, Vertical recoil, Ergonomics, Dispersion,
-    Camera kick, Aim sway, Convergence
-
-Changes apply instantly, without keys or confirmations: you can shoot in the hideout
-shooting range and feel the difference right away, no raid restart needed.
-
-Without the client part (server only) the mod still works through config.jsonc, but values
-are applied in global mode only and are picked up on server restart.
-
-Uninstall: delete BepInEx\plugins\TaukenRecoilTweakerClient,
-SPT_Runtime\user\mods\TaukenRecoilTweaker and BepInEx\config\tauken.recoil.tweaker.client.cfg.
-
-More details in README.md.
+No keybinds: everything is done inside the F12 window.
+Client side only: nothing is written to the item database, bots, loot and traders stay vanilla.

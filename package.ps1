@@ -1,20 +1,25 @@
 <#
 .SYNOPSIS
-    Packs a ready-to-install zip from the built DLLs and the files in packaging/.
+    Packs a ready-to-install zip from the built DLL and the files in packaging/.
 
 .DESCRIPTION
-    Run build.ps1 first (or pass -SkipBuild to reuse existing artifacts).
+    Run build.ps1 first (or pass -SkipBuild to reuse an existing artifact).
+    Layout inside the archive:
+        INSTALL.txt
+        LICENSE
+        BepInEx/plugins/RecoilTweaker/RecoilTweaker.dll
+        BepInEx/plugins/RecoilTweaker/README.md
     The archive keeps forward slashes so it unpacks correctly on any OS.
 
 .EXAMPLE
-    .\package.ps1
+    .\package.ps1 -Version 2.0.0
 
 .EXAMPLE
-    .\package.ps1 -Version 1.0.0 -SkipBuild
+    .\package.ps1 -Version 2.0.0 -SkipBuild
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '1.0.0',
+    [string]$Version = '2.0.0',
     [switch]$SkipBuild,
     [string]$SPTDir
 )
@@ -28,21 +33,15 @@ if (-not $SkipBuild) {
 }
 
 $stage = Join-Path $root 'dist\stage'
-$clientDir = Join-Path $stage 'BepInEx\plugins\TaukenRecoilTweakerClient'
-$serverDir = Join-Path $stage 'SPT_Runtime\user\mods\TaukenRecoilTweaker'
+$modDir = Join-Path $stage 'BepInEx\plugins\RecoilTweaker'
 
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Force $clientDir, $serverDir | Out-Null
+New-Item -ItemType Directory -Force $modDir | Out-Null
 
-Copy-Item (Join-Path $root 'README.md') (Join-Path $clientDir 'README.md') -Force
-Copy-Item (Join-Path $root 'README.md') (Join-Path $serverDir 'README.md') -Force
-Copy-Item (Join-Path $root 'LICENSE') (Join-Path $serverDir 'LICENSE') -Force
-Copy-Item (Join-Path $root 'docs\DEFAULT-SETTINGS.md') (Join-Path $serverDir 'DEFAULT-SETTINGS.md') -Force
+Copy-Item (Join-Path $root 'README.md') (Join-Path $modDir 'README.md') -Force
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE') -Force
 Copy-Item (Join-Path $root 'packaging\INSTALL.txt') (Join-Path $stage 'INSTALL.txt') -Force
-Copy-Item (Join-Path $root 'packaging\config.jsonc') (Join-Path $serverDir 'config.jsonc') -Force
-Copy-Item (Join-Path $root 'packaging\package.json') (Join-Path $serverDir 'package.json') -Force
-Copy-Item (Join-Path $root 'artifacts\RecoilTweaker.dll') (Join-Path $serverDir 'RecoilTweaker.dll') -Force
-Copy-Item (Join-Path $root 'artifacts\RecoilTweakerClient.dll') (Join-Path $clientDir 'RecoilTweakerClient.dll') -Force
+Copy-Item (Join-Path $root 'artifacts\RecoilTweaker.dll') (Join-Path $modDir 'RecoilTweaker.dll') -Force
 
 $zip = Join-Path $root "dist\TaukenRecoilTweaker-$Version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
