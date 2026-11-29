@@ -33,4 +33,4 @@ First public release for SPT 4.1.6.
 - `aimStability` and `mouseSensitivity` from the 3.11 mod were removed in SPT 4.x and are
   not part of the config.
 
-[1.0.0]: https://github.com/OWNER/REPO/releases/tag/v1.0.0
+[1.0.0]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v1.0.0

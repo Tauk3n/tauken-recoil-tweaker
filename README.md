@@ -2,6 +2,8 @@
 
 Version 1.0.0.
 
+Source: https://github.com/Tauk3n/tauken-recoil-tweaker
+
 A C# port of `SPT_Recoil_Standalone 3.11.x` (by watsy & sons) to the SPT 4.x server,
 plus an in-game settings menu (F12) that applies changes immediately — no config editing,
 no restarts, no key presses.
