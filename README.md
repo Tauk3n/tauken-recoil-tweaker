@@ -101,6 +101,13 @@ Every patch checks that the call belongs to the local player, so nothing leaks t
 
 ## Changelog
 
+### 2.0.1
+* Fixed: saved values were sometimes not applied after switching weapons (recoil is recalculated on
+  equip, before the menu loads the profile - profiles are now resolved from the weapon in hands).
+* Fixed: convergence returned to vanilla after equipping, mounting, folding a stock or installing a mod.
+* Dispersion, aim sway and ergonomics resolve the profile from the weapon in hands too.
+* `weapons.json` is compatible with 2.0.0.
+
 ### 2.0.0
 * Rewritten as a **client-side only** mod: the server component, its routes and `config.jsonc` are gone.
 * A separate profile **per weapon**: take a rifle in hands, tune it, and its values are remembered.

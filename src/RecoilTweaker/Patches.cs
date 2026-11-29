@@ -36,7 +36,7 @@ namespace RecoilTweaker
                 return null;
             }
 
-            return Plugin.ActiveProfile;
+            return Plugin.ProfileFor(controller.Item);
         }
 
         internal static void ApplyTo(WeaponTemplate template, WeaponProfile profile, out ShotState state)
@@ -139,7 +139,11 @@ namespace RecoilTweaker
                     return;
                 }
 
-                WeaponProfile profile = Plugin.ActiveProfile;
+                IWeapon heldWeapon = WeaponField != null
+                    ? WeaponField.GetValue(__instance) as IWeapon
+                    : null;
+
+                WeaponProfile profile = heldWeapon != null ? Plugin.ProfileFor(heldWeapon.Item) : null;
 
                 if (profile == null)
                 {
@@ -208,7 +212,7 @@ namespace RecoilTweaker
                     return;
                 }
 
-                WeaponProfile profile = Plugin.ActiveProfile;
+                WeaponProfile profile = Plugin.ProfileFor(Plugin.GetHeldWeapon());
 
                 if (profile != null)
                 {
@@ -228,12 +232,46 @@ namespace RecoilTweaker
                     return;
                 }
 
-                WeaponProfile profile = Plugin.ActiveProfile;
+                WeaponProfile profile = Plugin.ProfileFor(__instance.Item);
 
                 if (profile != null)
                 {
                     __result *= profile.Ergonomics;
                 }
+            }
+        }
+        /// <summary>
+        /// Convergence is the return speed of the hand rotation process, and the game rebuilds it
+        /// from the template and the global aiming config on every weapon setup. It therefore has
+        /// to be re-applied after each of those recalculations, not only when "Set changes" is used.
+        /// </summary>
+        [HarmonyPatch(typeof(ProceduralWeaponAnimation), "InitWeaponData")]
+        internal static class ConvergencePatch
+        {
+            private static void Postfix(ProceduralWeaponAnimation __instance)
+            {
+                EFT.Player player = Plugin.MainPlayer();
+
+                if (player == null || !ReferenceEquals(player.ProceduralWeaponAnimation, __instance))
+                {
+                    return;
+                }
+
+                Weapon weapon = Plugin.GetHeldWeapon();
+
+                if (weapon == null)
+                {
+                    return;
+                }
+
+                WeaponProfile profile = Plugin.ProfileFor(weapon);
+
+                if (profile == null)
+                {
+                    return;
+                }
+
+                Plugin.ApplyConvergence(__instance, __instance.Shootingg, ((IWeapon)weapon).WeaponTemplate, profile);
             }
         }
     }

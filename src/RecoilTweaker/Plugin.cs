@@ -20,7 +20,7 @@ namespace RecoilTweaker
     /// calculations, then everything is restored. Bots, loot and traders are not
     /// affected.
     /// </summary>
-    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.0")]
+    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.1")]
     public class Plugin : BaseUnityPlugin
     {
         internal static Plugin Instance;
@@ -208,6 +208,10 @@ namespace RecoilTweaker
             _loadedTemplateId = templateId;
             CurrentTemplateId = templateId;
             LoadProfileIntoSliders(templateId);
+
+            // The game already recalculated recoil for this weapon before the profile was loaded
+            // into the menu, so refresh once with the saved values to make the swap instant.
+            RefreshHeldWeapon(weapon, CachedProfile);
         }
 
         /// <summary>F12 drawer for "Set changes": a button, not a checkbox.</summary>
@@ -461,6 +465,30 @@ namespace RecoilTweaker
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Profile of the given item, resolved from the saved profiles on every call.
+        /// Deliberately independent of the F12 state: the game may recalculate recoil while
+        /// the menu still shows the previous weapon, and then the old values would be applied.
+        /// </summary>
+        internal static WeaponProfile ProfileFor(Item item)
+        {
+            if (!Enabled.Value)
+            {
+                return null;
+            }
+
+            string templateId = TemplateIdOf(item);
+
+            if (templateId == null || !ProfileStore.Has(templateId))
+            {
+                return null;
+            }
+
+            WeaponProfile profile = ProfileStore.Get(templateId);
+
+            return profile != null && !profile.IsVanilla ? profile : null;
         }
 
         /// <summary>Profile that should be applied right now, or null when the mod is off / weapon is vanilla.</summary>

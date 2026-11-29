@@ -1,37 +1,25 @@
-# Tauken's Recoil Tweaker 2.0.0
+# Tauken's Recoil Tweaker 2.0.1
 
-Client-only rewrite: the server component is gone, and every weapon can now have its own feel.
+Bug-fix release: saved profiles are now applied reliably when you switch weapons, and convergence no
+longer snaps back to vanilla after you touch your gear.
 
-## Highlights
+## Fixed
 
-- **Per-weapon profiles.** Take a weapon in hands, dial in what you like, click **Set changes** -
-  those values are remembered for that weapon and loaded again whenever you come back to it.
-- **Presets.** `Vanilla` (everything 1.0), `Soft` (a calmer starting point), `Custom` (turns on by
-  itself as soon as you move a slider).
-- **No keybinds, no config files.** Everything happens inside the F12 window, like in every other
-  BepInEx mod.
-- **Only you.** Multipliers are applied around your own recoil calculations and restored right
-  after, so bots, loot, traders and the item database stay exactly vanilla.
+- **Saved values were sometimes not applied after switching weapons.** The game recalculates recoil
+  the moment a weapon is equipped - before the F12 menu has loaded that weapon's profile - so the
+  previous weapon's values (or plain vanilla) were used until the next recalculation. Your profile is
+  now resolved from the weapon in hands, so the swap is correct immediately.
+- **Convergence returned to vanilla** after equipping, mounting, folding a stock or installing a mod:
+  the game rebuilds the return speed on every such event, and our multiplier was only applied by the
+  **Set changes** button. It is now re-applied after every recalculation.
+- Dispersion, aim sway and ergonomics resolve the profile from the weapon in hands as well, so they
+  can never pick up the values of another weapon.
 
-## Tuning options
+## Notes
 
-Vertical recoil, horizontal recoil, dispersion, camera kick, aim sway, convergence and ergonomics.
-`1.0` = untouched, lower is softer, higher is harsher.
-
-## Upgrade notes
-
-If you used 1.0.0, delete both of these before installing 2.0.0:
-
-- `BepInEx/plugins/TaukenRecoilTweakerClient/`
-- `SPT_Runtime/user/mods/TaukenRecoilTweaker/`
-
-This release reuses the client plugin id, so the old client folder must go; the server folder is
-simply no longer needed.
+- `weapons.json` is unchanged: profiles saved by 2.0.0 keep working, no re-tuning needed.
+- No new settings, no new keybinds - install over the previous version.
 
 ## Download
 
-`TaukenRecoilTweaker-2.0.0.zip` - see the assets below.
-
-## Credits
-
-Inspired by Recoil Standalone (watsy & son) for SPT 3.11.
+`TaukenRecoilTweaker-2.0.1.zip` - see the assets below.
