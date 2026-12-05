@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Packs a ready-to-install zip from the built DLL and the files in packaging/.
 
@@ -12,14 +12,14 @@
     The archive keeps forward slashes so it unpacks correctly on any OS.
 
 .EXAMPLE
-    .\package.ps1 -Version 2.0.0
+    .\package.ps1 -Version 2.0.4
 
 .EXAMPLE
-    .\package.ps1 -Version 2.0.0 -SkipBuild
+    .\package.ps1 -Version 2.0.4 -SkipBuild
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '2.0.0',
+    [string]$Version = '2.0.2',
     [switch]$SkipBuild,
     [string]$SPTDir
 )
@@ -29,7 +29,7 @@ $root = $PSScriptRoot
 
 if (-not $SkipBuild) {
     & (Join-Path $root 'build.ps1') -SPTDir $SPTDir
-    if ($LASTEXITCODE -ne 0) { throw 'build.ps1 failed' }
+    if (-not $?) { throw 'build.ps1 failed' }
 }
 
 $stage = Join-Path $root 'dist\stage'

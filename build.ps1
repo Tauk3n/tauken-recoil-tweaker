@@ -31,14 +31,15 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 Write-Host "SPT folder: $(if ($env:SPT_DIR) { $env:SPT_DIR } else { '(fallback from Directory.Build.props)' })"
 
 $project = Join-Path $root 'src\RecoilTweaker\RecoilTweaker.csproj'
+$outDir = Join-Path $root 'artifacts'
 
 Write-Host "Building $project ..."
 & dotnet build $project -c $Configuration -v q -nologo
 if ($LASTEXITCODE -ne 0) { throw "Build failed: $project" }
 
-$outDir = Join-Path $root 'artifacts'
-New-Item -ItemType Directory -Force $outDir | Out-Null
-Copy-Item (Join-Path $root "src\RecoilTweaker\bin\$Configuration\RecoilTweaker.dll") $outDir -Force
+# The csproj writes straight into artifacts/ (OutputPath), so there is nothing to copy here.
+$dll = Join-Path $outDir 'RecoilTweaker.dll'
+if (-not (Test-Path $dll)) { throw "Build produced no DLL at $dll" }
 
 Get-ChildItem $outDir -Filter *.dll | ForEach-Object {
     '{0}  {1} bytes  {2}' -f $_.Name, $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash

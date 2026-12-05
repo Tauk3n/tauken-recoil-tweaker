@@ -1,6 +1,6 @@
-Tauken's Recoil Tweaker - 2.0.1 for SPT 4.1.6
+﻿Tauken's Recoil Tweaker - 2.0.2 for SPT 4.1.6
 
-1. Updating from 2.0.0: just copy the files over, your weapons.json stays as it is.
+1. Updating from 2.0.0 - 2.0.1: just copy the files over, your weapons.json stays as it is.
    Coming from 1.0.0: delete BepInEx/plugins/TaukenRecoilTweakerClient/ and
    SPT_Runtime/user/mods/TaukenRecoilTweaker/ first.
 2. Copy the BepInEx folder from this archive into your SPT root.

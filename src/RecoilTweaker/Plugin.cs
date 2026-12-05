@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using Comfort.Common;
@@ -20,7 +21,7 @@ namespace RecoilTweaker
     /// calculations, then everything is restored. Bots, loot and traders are not
     /// affected.
     /// </summary>
-    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.1")]
+    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.2")]
     public class Plugin : BaseUnityPlugin
     {
         internal static Plugin Instance;
@@ -45,22 +46,21 @@ namespace RecoilTweaker
         private string _loadedTemplateId;
         private bool _suppress;
 
-        /// <summary>Template id of the weapon currently in hands, or null.</summary>
-        internal static string CurrentTemplateId { get; private set; }
-
         /// <summary>Profile of the weapon in hands, cached for the per-frame patches.</summary>
         internal static WeaponProfile CachedProfile { get; set; }
 
-        /// <summary>Set while preset/slider values are being pushed around, not by the user.</summary>
-        internal static bool SuppressEvents
-        {
-            get { return Instance != null && Instance._suppress; }
-        }
+        private static System.Reflection.FieldInfo _shotgunDispersionField;
+        private static bool _shotgunDispersionLooked;
 
         private void Awake()
         {
             Instance = this;
             Log = Logger;
+
+            // Sliders are rewritten on every weapon swap (the profile of the new gun is pushed
+            // into the menu), and with SaveOnConfigSet each of those writes would rewrite the
+            // .cfg file. Save explicitly instead: on "Set changes" and on quit.
+            Config.SaveOnConfigSet = false;
 
             try
             {
@@ -93,7 +93,7 @@ namespace RecoilTweaker
                     new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 89 }));
 
             Dispersion = Config.Bind("2. Weapon", "Dispersion", 1f,
-                new ConfigDescription("Spread added on each shot. 1.0 = untouched.",
+                new ConfigDescription("Random spread of every shot (barrel deviation). 1.0 = untouched, 0.5 = half the spread, 2.0 = twice as wide.",
                     new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 88 }));
 
             Camera = Config.Bind("2. Weapon", "Camera kick", 1f,
@@ -125,6 +125,19 @@ namespace RecoilTweaker
 
             Log.LogInfo("[RecoilTweaker] loaded; per-weapon profiles in " +
                         System.IO.Path.Combine(PluginDirectory, "weapons.json"));
+        }
+
+        /// <summary>Writes the F12 state to the .cfg (SaveOnConfigSet is off to avoid churn).</summary>
+        private void OnDestroy()
+        {
+            try
+            {
+                Config.Save();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] could not save config on shutdown: " + ex.Message);
+            }
         }
 
         private void OnSettingChanged(object sender, SettingChangedEventArgs args)
@@ -191,7 +204,6 @@ namespace RecoilTweaker
                 if (_loadedTemplateId != null)
                 {
                     _loadedTemplateId = null;
-                    CurrentTemplateId = null;
                     CachedProfile = null;
                 }
 
@@ -206,7 +218,20 @@ namespace RecoilTweaker
             }
 
             _loadedTemplateId = templateId;
-            CurrentTemplateId = templateId;
+
+            // A weapon that has never been configured starts from the Soft preset instead of
+            // Vanilla, so the first time it is taken in hands it already feels right.
+            if (!ProfileStore.Has(templateId))
+            {
+                WeaponProfile soft = ProfileStore.Soft();
+
+                soft.Name = SavedName(weapon);
+                ProfileStore.Put(templateId, soft);
+
+                Log.LogInfo("[RecoilTweaker] new weapon " + templateId + " (" + soft.Name +
+                            ") -> default preset Soft");
+            }
+
             LoadProfileIntoSliders(templateId);
 
             // The game already recalculated recoil for this weapon before the profile was loaded
@@ -313,7 +338,7 @@ namespace RecoilTweaker
 
             WeaponProfile profile = new WeaponProfile
             {
-                Name = weapon.Name ?? string.Empty,
+                Name = SavedName(weapon),
                 Preset = PresetEntry.Value,
                 Vertical = Vertical.Value,
                 Horizontal = Horizontal.Value,
@@ -326,6 +351,15 @@ namespace RecoilTweaker
 
             ProfileStore.Put(templateId, profile);
             CachedProfile = profile;
+
+            try
+            {
+                Config.Save();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] could not save config: " + ex.Message);
+            }
 
             Log.LogInfo("[RecoilTweaker] set changes for " + templateId + " (" + profile.Name + "): preset " +
                         profile.Preset + ", vertical " + profile.Vertical.ToString("0.###") +
@@ -370,12 +404,79 @@ namespace RecoilTweaker
                     return;
                 }
 
+                EFT.Player.FirearmController controller = player.HandsController as EFT.Player.FirearmController;
+
+                // Nothing may be applied while the mod is off; passing null restores vanilla
+                // values, so turning the switch off also undoes a previous change immediately.
+                if (!Enabled.Value)
+                {
+                    profile = null;
+                }
+
                 effector.OnWeaponParametersChanged();
                 ApplyConvergence(pwa, effector, ((IWeapon)weapon).WeaponTemplate, profile);
+                ApplyShotgunDispersion(controller, profile);
+
+                if (controller != null)
+                {
+                    controller.RecalculateErgonomic();
+                }
+
+                // Recomputes the aiming speed the same way the game does on every weapon setup,
+                // so the ergonomics slider is felt right after "set changes".
+                pwa.UpdateWeaponVariables();
             }
             catch (Exception ex)
             {
                 Log.LogWarning("[RecoilTweaker] refresh failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Shotguns keep a second spread channel: the game copies Item.TotalShotgunDispersion into
+        /// the firearm controller on every WeaponModified and uses it for the pellet pattern.
+        /// We rewrite that copy so a slider change is felt without re-equipping the weapon.
+        /// </summary>
+        internal static void ApplyShotgunDispersion(EFT.Player.FirearmController controller, WeaponProfile profile)
+        {
+            try
+            {
+                if (controller == null)
+                {
+                    return;
+                }
+
+                if (!_shotgunDispersionLooked)
+                {
+                    _shotgunDispersionLooked = true;
+                    _shotgunDispersionField = AccessTools.Field(typeof(EFT.Player.FirearmController), "float_4");
+
+                    if (_shotgunDispersionField == null)
+                    {
+                        Log.LogWarning("[RecoilTweaker] FirearmController.float_4 not found; " +
+                                       "shotgun pellet spread is left vanilla");
+                    }
+                }
+
+                if (_shotgunDispersionField == null)
+                {
+                    return;
+                }
+
+                Weapon weapon = controller.Item;
+
+                if (weapon == null)
+                {
+                    return;
+                }
+
+                float multiplier = profile != null && !profile.IsVanilla ? Mathf.Max(0f, profile.Dispersion) : 1f;
+
+                _shotgunDispersionField.SetValue(controller, weapon.TotalShotgunDispersion * multiplier);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] shotgun dispersion refresh failed: " + ex.Message);
             }
         }
 
@@ -421,6 +522,100 @@ namespace RecoilTweaker
             }
         }
 
+        private static FieldInfo _aimingSpeedField;
+        private static FieldInfo _aimSwayBlenderField;
+        private static bool _aimingSpeedLooked;
+
+        /// <summary>
+        /// Aiming speed (how fast the weapon comes up) is not built from the ergonomic weight we
+        /// patch for handling: ProceduralWeaponAnimation.UpdateWeaponVariables computes it as
+        /// 1 / Lerp(maxTime, minTime, curve(TotalErgonomics / 100)), where maxTime and minTime are
+        /// interpolated between the light and heavy weapon times by the weapon's TotalWeight.
+        /// We rebuild exactly those two interpolations with the scaled stat and put the ratio of
+        /// the old and new aiming time on top of the value the game just calculated.
+        /// </summary>
+        internal static void ApplyAimSpeed(ProceduralWeaponAnimation pwa,
+            EFT.Player.FirearmController controller, WeaponProfile profile)
+        {
+            if (pwa == null || controller == null)
+            {
+                return;
+            }
+
+            Weapon weapon = controller.Item;
+            EFT.GlobalConfiguration.AimingConfiguration aiming = pwa.Aiming;
+
+            if (weapon == null || aiming == null)
+            {
+                return;
+            }
+
+            if (!_aimingSpeedLooked)
+            {
+                _aimingSpeedLooked = true;
+                _aimingSpeedField = AccessTools.Field(typeof(ProceduralWeaponAnimation), "_aimingSpeed");
+                _aimSwayBlenderField = AccessTools.Field(typeof(ProceduralWeaponAnimation), "_aimSwayBlender");
+
+                if (_aimingSpeedField == null)
+                {
+                    Log.LogWarning("[RecoilTweaker] ProceduralWeaponAnimation._aimingSpeed not found; " +
+                                   "the ergonomics slider will not change aiming speed");
+                }
+            }
+
+            if (_aimingSpeedField == null)
+            {
+                return;
+            }
+
+            float multiplier = profile != null && !profile.IsVanilla
+                ? Mathf.Max(0.05f, profile.Ergonomics)
+                : 1f;
+
+            if (Mathf.Abs(multiplier - 1f) < 0.001f)
+            {
+                return;
+            }
+
+            float weightFactor = Mathf.InverseLerp(aiming.LightWeight, aiming.HeavyWeight, weapon.TotalWeight);
+            float maxTime = Mathf.Lerp(aiming.MaxTimeLight, aiming.MaxTimeHeavy, weightFactor);
+            float minTime = Mathf.Lerp(aiming.MinTimeLight, aiming.MinTimeHeavy, weightFactor);
+
+            float vanillaErgonomics = Mathf.Max(0f, controller.TotalErgonomics);
+            float timeOld = Mathf.Lerp(maxTime, minTime, ErgonomicsCurve(vanillaErgonomics / 100f));
+            float timeNew = Mathf.Lerp(maxTime, minTime,
+                ErgonomicsCurve(Mathf.Clamp01(vanillaErgonomics * multiplier / 100f)));
+
+            if (timeOld <= 0.0001f || timeNew <= 0.0001f)
+            {
+                return;
+            }
+
+            float speed = (float)_aimingSpeedField.GetValue(pwa) * Mathf.Clamp(timeOld / timeNew, 0.2f, 5f);
+
+            _aimingSpeedField.SetValue(pwa, speed);
+
+            // The sway blender runs with SwayFalloff / aiming speed, so it has to follow the new speed.
+            if (_aimSwayBlenderField != null && speed > 0.0001f)
+            {
+                EFT.Player.ValueBlender blender = _aimSwayBlenderField.GetValue(pwa) as EFT.Player.ValueBlender;
+
+                if (blender != null)
+                {
+                    blender.Speed = pwa.SwayFalloff / speed;
+                }
+            }
+        }
+
+        private static float ErgonomicsCurve(float normalized)
+        {
+            normalized = Mathf.Clamp01(normalized);
+
+            return normalized >= 0.25f
+                ? 2f * normalized - normalized * normalized
+                : 0.25f + 3f * normalized * normalized;
+        }
+
         internal static EFT.Player MainPlayer()
         {
             GameWorld world = Singleton<GameWorld>.Instance;
@@ -450,6 +645,9 @@ namespace RecoilTweaker
             }
         }
 
+        private static Item _lastItem;
+        private static string _lastItemId;
+
         internal static string TemplateIdOf(Item item)
         {
             if (item == null)
@@ -457,9 +655,20 @@ namespace RecoilTweaker
                 return null;
             }
 
+            // This is called for every shot and from the recoil/sway getters, so the string
+            // allocation is cached per item instead of being repeated on every call.
+            if (ReferenceEquals(item, _lastItem) && _lastItemId != null)
+            {
+                return _lastItemId;
+            }
+
             try
             {
-                return item.TemplateId.ToString();
+                string id = item.TemplateId.ToString();
+                _lastItem = item;
+                _lastItemId = id;
+
+                return id;
             }
             catch
             {
@@ -518,6 +727,29 @@ namespace RecoilTweaker
             EFT.Player player = MainPlayer();
 
             return player != null && ReferenceEquals(player.HandsController, controller);
+        }
+
+        /// <summary>Human readable name stored in weapons.json (for the file, not for the UI).</summary>
+        private static string SavedName(Weapon weapon)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(weapon.ShortName))
+                {
+                    return weapon.ShortName;
+                }
+
+                if (weapon.Template != null && !string.IsNullOrEmpty(weapon.Template.Name))
+                {
+                    return weapon.Template.Name;
+                }
+            }
+            catch
+            {
+                // fall through to the empty name
+            }
+
+            return string.Empty;
         }
 
         private static string ShortName(Weapon weapon)

@@ -26,8 +26,6 @@ namespace RecoilTweaker
             public bool Active;
         }
 
-        private static readonly FieldInfo WeaponField = AccessTools.Field(typeof(ShotEffector), "_weapon");
-
         /// <summary>Profile that currently applies, or null when there is nothing to do.</summary>
         private static WeaponProfile ProfileFor(EFT.Player.FirearmController controller)
         {
@@ -85,14 +83,19 @@ namespace RecoilTweaker
                 ApplyTo(template, ProfileFor(firearmController), out __state);
             }
 
+            [HarmonyPriority(Priority.Last)]
             private static void Postfix(ref ShotState __state)
             {
                 Revert(ref __state);
             }
 
-            private static void Finalizer(ref ShotState __state)
+            private static Exception Finalizer(Exception __exception, ref ShotState __state)
             {
                 Revert(ref __state);
+
+                // Returning the exception keeps the game's own failure intact instead of
+                // silently swallowing it (a void finalizer would suppress it entirely).
+                return __exception;
             }
         }
 
@@ -105,97 +108,66 @@ namespace RecoilTweaker
                 ApplyTo(template, ProfileFor(firearmController), out __state);
             }
 
+            [HarmonyPriority(Priority.Last)]
             private static void Postfix(ref ShotState __state)
             {
                 Revert(ref __state);
             }
 
-            private static void Finalizer(ref ShotState __state)
+            private static Exception Finalizer(Exception __exception, ref ShotState __state)
             {
                 Revert(ref __state);
+
+                return __exception;
             }
         }
 
-        internal struct DispersionState
+        /// <summary>Profile that applies to this weapon instance, or null when it is not ours.</summary>
+        private static WeaponProfile HeldProfile(Weapon weapon)
         {
-            public WeaponTemplate Template;
-            public int Dispersion;
-            public bool Active;
+            if (weapon == null || !ReferenceEquals(Plugin.GetHeldWeapon(), weapon))
+            {
+                return null;
+            }
+
+            return Plugin.ProfileFor(weapon);
         }
 
-        /// <summary>Spread is an int field on the template, read once per parameter recalculation.</summary>
-        [HarmonyPatch(typeof(ShotEffector), "CalculateRecoilParameters")]
-        internal static class DispersionPatch
+        /// <summary>
+        /// The real spread of a bullet. FirearmController.Shot builds the shot direction as
+        /// direction + Random.insideUnitSphere * (... * barrelDeviation * weaponSpread), so the
+        /// value returned here is what decides how far the bullet wanders off the barrel axis.
+        /// Template.RecolDispersion is NOT used for that in 4.x, which is why scaling it did nothing.
+        /// </summary>
+        [HarmonyPatch(typeof(Weapon), "GetBarrelDeviation", new Type[] { })]
+        internal static class BarrelDeviationPatch
         {
-            private static void Prefix(ShotEffector __instance, out DispersionState __state)
+            private static void Postfix(Weapon __instance, ref float __result)
             {
-                __state = default(DispersionState);
+                WeaponProfile profile = HeldProfile(__instance);
 
-                EFT.Player player = Plugin.MainPlayer();
-
-                if (player == null || player.ProceduralWeaponAnimation == null ||
-                    !ReferenceEquals(player.ProceduralWeaponAnimation.Shootingg, __instance))
+                if (profile != null)
                 {
-                    return;
-                }
-
-                IWeapon heldWeapon = WeaponField != null
-                    ? WeaponField.GetValue(__instance) as IWeapon
-                    : null;
-
-                WeaponProfile profile = heldWeapon != null ? Plugin.ProfileFor(heldWeapon.Item) : null;
-
-                if (profile == null)
-                {
-                    return;
-                }
-
-                try
-                {
-                    IWeapon weapon = WeaponField != null
-                        ? WeaponField.GetValue(__instance) as IWeapon
-                        : null;
-
-                    WeaponTemplate template = weapon != null ? weapon.WeaponTemplate : null;
-
-                    if (template == null)
-                    {
-                        return;
-                    }
-
-                    __state.Template = template;
-                    __state.Dispersion = template.RecolDispersion;
-                    __state.Active = true;
-
-                    template.RecolDispersion = Mathf.Max(0, Mathf.RoundToInt(__state.Dispersion * profile.Dispersion));
-                }
-                catch (Exception ex)
-                {
-                    Plugin.Log.LogWarning("[RecoilTweaker] dispersion patch failed: " + ex.Message);
-                    __state.Active = false;
+                    __result *= Mathf.Max(0f, profile.Dispersion);
                 }
             }
+        }
 
-            private static void Postfix(ref DispersionState __state)
+        /// <summary>
+        /// Shotguns keep a second spread channel: the game caches Item.TotalShotgunDispersion in
+        /// FirearmController on every WeaponModified and uses it for the pellet pattern.
+        /// </summary>
+        [HarmonyPatch(typeof(EFT.Player.FirearmController), "WeaponModified")]
+        internal static class ShotgunDispersionPatch
+        {
+            private static void Postfix(EFT.Player.FirearmController __instance)
             {
-                if (!__state.Active || __state.Template == null)
+                if (!Plugin.IsLocal(__instance))
                 {
                     return;
                 }
 
-                __state.Template.RecolDispersion = __state.Dispersion;
-                __state.Active = false;
-            }
-
-            private static void Finalizer(ref DispersionState __state)
-            {
-                if (!__state.Active || __state.Template == null)
-                {
-                    return;
-                }
-
-                __state.Template.RecolDispersion = __state.Dispersion;
-                __state.Active = false;
+                Plugin.ApplyShotgunDispersion(__instance, Plugin.ProfileFor(__instance.Item));
             }
         }
 
@@ -221,8 +193,14 @@ namespace RecoilTweaker
             }
         }
 
-        /// <summary>Handling: the local player's ergonomics only.</summary>
-        [HarmonyPatch(typeof(EFT.Player.FirearmController), "get_TotalErgonomics")]
+        /// <summary>
+        /// Handling: the game turns ergonomics into an "ergonomic weight" as
+        /// TotalWeight * (1 - sqrt(ergo) / 25) and uses that for aim speed and sway.
+        /// We scale that weight as if the ergonomics stat itself had changed, instead of
+        /// scaling TotalErgonomics: the getter is also read by CalculateAimingSoundVolume,
+        /// so patching it would silently change how loud your aiming is to other players.
+        /// </summary>
+        [HarmonyPatch(typeof(EFT.Player.FirearmController), "ErgonomicWeightFunc")]
         internal static class ErgonomicsPatch
         {
             private static void Postfix(EFT.Player.FirearmController __instance, ref float __result)
@@ -234,12 +212,52 @@ namespace RecoilTweaker
 
                 WeaponProfile profile = Plugin.ProfileFor(__instance.Item);
 
-                if (profile != null)
+                if (profile == null)
                 {
-                    __result *= profile.Ergonomics;
+                    return;
+                }
+
+                float vanillaErgonomics = Mathf.Max(0f, __instance.TotalErgonomics);
+                float tweakedErgonomics = Mathf.Max(0f, vanillaErgonomics * Mathf.Max(0.05f, profile.Ergonomics));
+
+                float vanillaFactor = 1f - Mathf.Sqrt(vanillaErgonomics) / 25f;
+                float tweakedFactor = 1f - Mathf.Sqrt(tweakedErgonomics) / 25f;
+
+                if (vanillaFactor < 0.01f)
+                {
+                    vanillaFactor = 0.01f;
+                }
+
+                __result *= tweakedFactor / vanillaFactor;
+
+                if (__result < 0f)
+                {
+                    __result = 0f;
                 }
             }
         }
+        /// <summary>
+        /// Aiming speed: UpdateWeaponVariables rebuilds _aimingSpeed from TotalErgonomics and the
+        /// weapon weight, independently of the ergonomic weight patched above. The postfix adds
+        /// the ergonomics multiplier to that computed speed.
+        /// </summary>
+        [HarmonyPatch(typeof(ProceduralWeaponAnimation), "UpdateWeaponVariables")]
+        internal static class AimSpeedPatch
+        {
+            private static void Postfix(ProceduralWeaponAnimation __instance)
+            {
+                EFT.Player player = Plugin.MainPlayer();
+
+                if (player == null || !ReferenceEquals(player.ProceduralWeaponAnimation, __instance))
+                {
+                    return;
+                }
+
+                Plugin.ApplyAimSpeed(__instance, player.HandsController as EFT.Player.FirearmController,
+                    Plugin.ProfileFor(Plugin.GetHeldWeapon()));
+            }
+        }
+
         /// <summary>
         /// Convergence is the return speed of the hand rotation process, and the game rebuilds it
         /// from the template and the global aiming config on every weapon setup. It therefore has

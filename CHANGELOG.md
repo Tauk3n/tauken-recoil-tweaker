@@ -1,9 +1,36 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-05
+
+### Added
+
+- A weapon you have never configured now gets the **Soft** preset the moment you take it in hands, so
+  switching every new gun from `Vanilla` by hand is no longer needed.
+
+### Changed
+
+- **Soft preset** is softer now: convergence `1.1` and ergonomics `1.2` (vertical `0.8`, horizontal
+  `0.7`, dispersion `0.85`, camera `0.85`, sway `0.75` stay as they were).
+- Profiles that still hold the previous Soft numbers are moved to the new ones on load. Profiles you
+  tuned yourself (`Custom`) are left alone.
+- Ergonomics now also changes how fast the weapon comes up, not only how it handles in your hands.
+
+### Fixed
+
+- **Dispersion** now really changes the spread of the bullets; before, the slider did nothing at all.
+- Ergonomics no longer changes how loud your aiming sounds to other players.
+- Switching **Mod enabled** off now restores vanilla values immediately instead of on the next weapon setup.
+- `weapons.json` is saved safely: the previous version is kept as a backup, an unreadable file is
+  preserved instead of being silently replaced, and unusable values can no longer break recoil.
+- Changes are felt right after **Set changes**, without re-equipping the weapon.
+
+### Notes
+
+- Updating from 2.0.0 / 2.0.1: just copy the files over, `weapons.json` keeps working.
 ## [2.0.1] - 2026-11-29
 
 ### Fixed
@@ -48,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - First public release: server-side recoil multipliers plus live in-game settings from F12.
 - Personal mode: only your own shots were modified, bots and loot stayed vanilla.
 
+[2.0.2]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v2.0.2
 [2.0.1]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v2.0.1
 [2.0.0]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v2.0.0
 [1.0.0]: https://github.com/Tauk3n/tauken-recoil-tweaker/releases/tag/v1.0.0

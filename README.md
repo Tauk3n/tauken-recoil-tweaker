@@ -1,4 +1,4 @@
-# Tauken's Recoil Tweaker
+﻿# Tauken's Recoil Tweaker
 
 A client-side recoil tuner for **SPT 4.1.6**. It keeps a separate profile **per weapon** and
 applies it only to **your own** shots: bots, loot, traders and the item database stay vanilla.
@@ -16,11 +16,11 @@ recoil calculations and restored immediately afterwards, so no item is left modi
 |---|---|
 | Vertical recoil | Upward kick of the weapon (`RecoilForceUp`) |
 | Horizontal recoil | Sideways kick (`RecoilForceBack`) |
-| Dispersion | Spread added per shot (`RecolDispersion`) |
+| Dispersion | Random spread of each shot (`Weapon.GetBarrelDeviation`: the value the game adds to the bullet direction) |
 | Camera kick | Camera punch (`RecoilCamera`) |
 | Aim sway | Sight drift while aiming (`AimProceduralIntensity`, scaled for you only) |
 | Convergence | How fast the weapon settles after a shot (`RecoilReturnSpeedHandRotation`) |
-| Ergonomics | Handling of the weapon in your hands (`TotalErgonomics`, scaled for you only) |
+| Ergonomics | Handling and aiming speed: how fast the weapon comes up and how it sways (ergonomic weight and aiming time, scaled for you only) |
 
 `1.0` = untouched. Lower = softer, higher = harsher. Range is `0.05 ... 3.0`.
 
@@ -28,17 +28,17 @@ recoil calculations and restored immediately afterwards, so no item is left modi
 
 * Every weapon template id has its own profile, stored in
   `BepInEx/plugins/RecoilTweaker/weapons.json` - right next to the mod DLL, so the whole mod lives in one folder.
-* Take a weapon in hands: its saved profile (or `Vanilla`, if it has none) is loaded into the F12 menu.
+* Take a weapon in hands: its saved profile is loaded into the F12 menu. A weapon that has never been configured gets the `Soft` preset automatically, so it already feels right the first time.
 * Change the sliders and click the **Set changes** button right there in the F12 window: the values are
   applied now and remembered for that weapon.
 * Switch to another weapon: that weapon's own profile is loaded. Switch back: your previous values are still there.
-* Nothing is applied until you click **Set changes** - moving sliders alone changes nothing.
+* Only slider changes wait for **Set changes**; the preset a new weapon receives is applied the moment you take it in hands.
 
 ## Presets
 
 * `Vanilla` - everything `1.0`.
-* `Soft` - the classic recoil-mod values: vertical `0.8`, horizontal `0.7`, dispersion `0.85`,
-  camera `0.85`, sway `0.75`, convergence `1.0`, ergonomics `1.0`.
+* `Soft` - the default preset every new weapon starts from: vertical `0.8`, horizontal `0.7`,
+  dispersion `0.85`, camera `0.85`, sway `0.75`, convergence `1.1`, ergonomics `1.2`.
 * `Custom` - switches on automatically as soon as you move any slider yourself.
 
 ## F12 layout
@@ -81,12 +81,27 @@ and, if you want a clean slate, `BepInEx/config/tauken.recoil.tweaker.client.cfg
 ## How it is implemented
 
 * `NewRecoilShotEffect` / `OldRecoilShotEffect.RecalculateRecoilParamsOnChangeWeapon` - prefix scales
-  the template fields, postfix (and a finalizer, for safety) restores them.
-* `ShotEffector.CalculateRecoilParameters` - same borrow-and-restore for `RecolDispersion`.
-* `ProceduralWeaponAnimation.get_IntensityByAiming` - postfix scales the value for the local player.
-* `Player.FirearmController.get_TotalErgonomics` - postfix scales the value for the local player.
-* Convergence is rebuilt from the template and the global aiming config whenever you click
-  **Set changes**, and the game's own recoil recalculation is triggered right away.
+  the template fields, postfix restores them, a finalizer restores them on an exception as well.
+  Both postfixes run with `HarmonyPriority(Priority.Last)`, so our multiplier is applied on top of
+  whatever other recoil mods did.
+* `Weapon.GetBarrelDeviation` - postfix scales the spread value that the game adds to the shot
+  direction, which is what actually moves the bullet off the barrel axis.
+* `Player.FirearmController.WeaponModified` - postfix rewrites the cached pellet spread of shotguns.
+* `ProceduralWeaponAnimation.get_IntensityByAiming` - postfix scales the sight sway for the local player.
+* `Player.FirearmController.ErgonomicWeightFunc` - postfix scales the *ergonomic weight*
+  (`TotalWeight * (1 - sqrt(ergo) / 25)`), which is what weapon handling and sway are built from.
+  `TotalErgonomics` itself is deliberately left alone: the game also derives the volume of your
+  aiming sounds from it, so patching the getter would change how loud you are to other players.
+* `ProceduralWeaponAnimation.UpdateWeaponVariables` - postfix scales `_aimingSpeed`. Aiming speed is
+  not taken from the ergonomic weight above: the game computes it as
+  `1 / Lerp(maxTime, minTime, curve(TotalErgonomics / 100))`, with the light/heavy weapon times
+  interpolated by `TotalWeight`. The postfix rebuilds exactly those interpolations with the scaled
+  stat and applies the ratio of the old and new aiming time, so the ergonomics slider speeds up or
+  slows down the raise of the weapon without touching the sound volume.
+* `ProceduralWeaponAnimation.InitWeaponData` - postfix rebuilds the convergence (hand rotation return
+  speed) after every weapon setup, because the game recreates it from the template and the global
+  aiming config on each equip, mount, stock fold or mod install.
+* **Set changes** also triggers the game's own recoil recalculation, so the change is felt immediately.
 
 Every patch checks that the call belongs to the local player, so nothing leaks to AI.
 
@@ -101,6 +116,17 @@ Every patch checks that the call belongs to the local player, so nothing leaks t
 
 ## Changelog
 
+### 2.0.2
+* A weapon that was never configured now starts from the `Soft` preset as soon as you take it in
+  hands - no manual switch from `Vanilla` any more.
+* `Soft` preset is softer: convergence `1.1`, ergonomics `1.2`. Profiles still carrying the old Soft
+  numbers are updated on load; your own `Custom` profiles are left alone.
+* Fixed: `Dispersion` did nothing; it now really changes the spread of the bullets.
+* Ergonomics now also changes how fast the weapon comes up, and it no longer changes how loud your
+  aiming sounds to other players.
+* Fixed: turning the mod off now restores vanilla values immediately.
+* `weapons.json` is saved safely: previous version kept as a backup, a broken file is preserved
+  instead of being replaced, unusable values can no longer break recoil.
 ### 2.0.1
 * Fixed: saved values were sometimes not applied after switching weapons (recoil is recalculated on
   equip, before the menu loads the profile - profiles are now resolved from the weapon in hands).

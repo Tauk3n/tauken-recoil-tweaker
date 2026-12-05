@@ -1,25 +1,21 @@
-# Tauken's Recoil Tweaker 2.0.1
+﻿Tauken's Recoil Tweaker 2.0.2 for SPT 4.1.6
+==========================================
 
-Bug-fix release: saved profiles are now applied reliably when you switch weapons, and convergence no
-longer snaps back to vanilla after you touch your gear.
+A client-side tuner for recoil, spread and handling that stores a separate profile for every weapon.
 
-## Fixed
+Highlights of 2.0.2
 
-- **Saved values were sometimes not applied after switching weapons.** The game recalculates recoil
-  the moment a weapon is equipped - before the F12 menu has loaded that weapon's profile - so the
-  previous weapon's values (or plain vanilla) were used until the next recalculation. Your profile is
-  now resolved from the weapon in hands, so the swap is correct immediately.
-- **Convergence returned to vanilla** after equipping, mounting, folding a stock or installing a mod:
-  the game rebuilds the return speed on every such event, and our multiplier was only applied by the
-  **Set changes** button. It is now re-applied after every recalculation.
-- Dispersion, aim sway and ergonomics resolve the profile from the weapon in hands as well, so they
-  can never pick up the values of another weapon.
+* Every new weapon starts from the Soft preset as soon as you take it in hands - no manual switch
+  from Vanilla needed.
+* Soft is softer: convergence 1.1, ergonomics 1.2.
+* Fixed: Dispersion now really changes the spread of the bullets.
+* Ergonomics now changes how fast the weapon comes up as well.
+* Everything is tuned in the F12 window: pick the weapon, move the sliders, press Set changes.
 
-## Notes
+Install
 
-- `weapons.json` is unchanged: profiles saved by 2.0.0 keep working, no re-tuning needed.
-- No new settings, no new keybinds - install over the previous version.
+1. Install BepInEx 5.4.23.x for SPT 4.1.6 (it ships with SPT).
+2. Copy the BepInEx folder from this archive into your SPT root.
+3. Start the game; the mod appears as "Tauken's Recoil Tweaker" in the F12 list.
 
-## Download
-
-`TaukenRecoilTweaker-2.0.1.zip` - see the assets below.
+Updating from 2.0.0 / 2.0.1: just copy the files over - your weapons.json keeps working.
