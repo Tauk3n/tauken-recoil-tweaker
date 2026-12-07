@@ -23,6 +23,8 @@ namespace RecoilTweaker
             public float Up;
             public float Back;
             public float Camera;
+            public int StableIndex;
+            public float ReturnOffset;
             public bool Active;
         }
 
@@ -34,7 +36,11 @@ namespace RecoilTweaker
                 return null;
             }
 
-            return Plugin.ProfileFor(controller.Item);
+            // The game recalculates recoil while the controller can still report the previous
+            // weapon, so the weapon actually in hands wins for the local player.
+            Weapon held = Plugin.GetHeldWeapon();
+
+            return Plugin.ProfileFor(held ?? (Item)controller.Item);
         }
 
         internal static void ApplyTo(WeaponTemplate template, WeaponProfile profile, out ShotState state)
@@ -50,6 +56,8 @@ namespace RecoilTweaker
             state.Up = template.RecoilForceUp;
             state.Back = template.RecoilForceBack;
             state.Camera = template.RecoilCamera;
+            state.StableIndex = template.RecoilStableIndexShot;
+            state.ReturnOffset = template.RecoilReturnPathOffsetHandRotation;
             state.Active = true;
 
             template.RecoilForceUp = state.Up * profile.Vertical;
@@ -59,6 +67,17 @@ namespace RecoilTweaker
             {
                 template.RecoilCamera = state.Camera * profile.Camera;
             }
+
+            // Pattern shape: for how many shots the barrel climbs, and how far it wanders off the
+            // straight return path. Both are read once, when the game rebuilds the recoil
+            // processes, so scaling the template here is enough.
+            if (Mathf.Abs(profile.ClimbLength - 1f) > 0.0005f)
+            {
+                template.RecoilStableIndexShot =
+                    Mathf.Clamp(Mathf.RoundToInt(state.StableIndex * profile.ClimbLength), 1, 30);
+            }
+
+            template.RecoilReturnPathOffsetHandRotation = state.ReturnOffset * profile.ReturnCurve;
         }
 
         internal static void Revert(ref ShotState state)
@@ -71,6 +90,12 @@ namespace RecoilTweaker
             state.Template.RecoilForceUp = state.Up;
             state.Template.RecoilForceBack = state.Back;
             state.Template.RecoilCamera = state.Camera;
+
+            // StableIndex has to come back as well: the template object is shared by every item of
+            // this model (stash, loot, bots), so a value left behind leaks to other weapons and the
+            // next recalculation scales it again.
+            state.Template.RecoilStableIndexShot = state.StableIndex;
+            state.Template.RecoilReturnPathOffsetHandRotation = state.ReturnOffset;
             state.Active = false;
         }
 
@@ -167,7 +192,7 @@ namespace RecoilTweaker
                     return;
                 }
 
-                Plugin.ApplyShotgunDispersion(__instance, Plugin.ProfileFor(__instance.Item));
+                Plugin.ApplyShotgunDispersion(__instance, Plugin.ProfileFor(Plugin.GetHeldWeapon()));
             }
         }
 
@@ -210,7 +235,7 @@ namespace RecoilTweaker
                     return;
                 }
 
-                WeaponProfile profile = Plugin.ProfileFor(__instance.Item);
+                WeaponProfile profile = Plugin.ProfileFor(Plugin.GetHeldWeapon());
 
                 if (profile == null)
                 {
@@ -253,8 +278,20 @@ namespace RecoilTweaker
                     return;
                 }
 
-                Plugin.ApplyAimSpeed(__instance, player.HandsController as EFT.Player.FirearmController,
-                    Plugin.ProfileFor(Plugin.GetHeldWeapon()));
+                Weapon held = Plugin.GetHeldWeapon();
+                WeaponProfile profile = Plugin.ProfileFor(held);
+
+                Plugin.ApplyAimSpeed(__instance, player.HandsController as EFT.Player.FirearmController, profile);
+
+                // Same moment, same reason: the game just rebuilt the hand rotation process, so the
+                // configured return speed has to go back in. Doing it here (instead of a poll) means
+                // nothing ever recalculates the recoil while a burst is running.
+                WeaponTemplate template = held == null ? null : ((IWeapon)held).WeaponTemplate;
+
+                if (template != null)
+                {
+                    Plugin.ApplyConvergence(__instance, __instance.Shootingg, template, profile);
+                }
             }
         }
 
@@ -290,6 +327,66 @@ namespace RecoilTweaker
                 }
 
                 Plugin.ApplyConvergence(__instance, __instance.Shootingg, ((IWeapon)weapon).WeaponTemplate, profile);
+                Plugin.NoteWeaponSetup(weapon);
+            }
+        }
+
+        /// <summary>
+        /// Burst ramp. NewRecoilShotEffect.AddRecoilForce uses GetMultiplierByShotIndex() to grow
+        /// the kick of the automatic burst: it returns Clamp(shotIndex, 1, stableIndex)/stableIndex,
+        /// so the strength ramps linearly from 1/N to 1. We multiply that ramp by a curve from 1.0
+        /// to the profile's Burst value, which lets the burst either settle down (&lt; 1) or keep
+        /// building up (&gt; 1) without touching the single shot strength or the pattern fields.
+        /// </summary>
+        [HarmonyPatch(typeof(NewRecoilShotEffect), "GetMultiplierByShotIndex")]
+        internal static class BurstRampPatch
+        {
+            private static readonly FieldInfo ShotIndexField =
+                AccessTools.Field(typeof(NewRecoilShotEffect), "_autoFireShotIndex");
+
+            private static readonly FieldInfo StableIndexField =
+                AccessTools.Field(typeof(NewRecoilShotEffect), "RecoilStableShotIndex");
+
+            private static readonly FieldInfo ControllerField =
+                AccessTools.Field(typeof(NewRecoilShotEffect), "_firearmController");
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Postfix(NewRecoilShotEffect __instance, ref float __result)
+            {
+                try
+                {
+                    if (ShotIndexField == null || StableIndexField == null || ControllerField == null)
+                    {
+                        return;
+                    }
+
+                    EFT.Player.FirearmController controller =
+                        ControllerField.GetValue(__instance) as EFT.Player.FirearmController;
+
+                    if (!Plugin.IsLocal(controller))
+                    {
+                        return;
+                    }
+
+                    WeaponProfile profile = Plugin.ProfileFor(Plugin.GetHeldWeapon());
+
+                    if (profile == null || Mathf.Abs(profile.Burst - 1f) < 0.0005f)
+                    {
+                        return;
+                    }
+
+                    int shotIndex = (int)ShotIndexField.GetValue(__instance);
+                    int stableIndex = (int)StableIndexField.GetValue(__instance);
+
+                    float t = stableIndex <= 1 ? 0f : Mathf.Clamp01((shotIndex - 1f) / (stableIndex - 1f));
+                    float burst = Mathf.Clamp(profile.Burst, 0.3f, 1.7f);
+
+                    __result *= Mathf.Lerp(1f, burst, t);
+                }
+                catch
+                {
+                    // Never let a cosmetic tweak break the shot pipeline.
+                }
             }
         }
     }

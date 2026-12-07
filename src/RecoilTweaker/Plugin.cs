@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
@@ -21,7 +21,7 @@ namespace RecoilTweaker
     /// calculations, then everything is restored. Bots, loot and traders are not
     /// affected.
     /// </summary>
-    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.2")]
+    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.3")]
     public class Plugin : BaseUnityPlugin
     {
         internal static Plugin Instance;
@@ -39,15 +39,58 @@ namespace RecoilTweaker
         internal static ConfigEntry<float> Sway;
         internal static ConfigEntry<float> Convergence;
         internal static ConfigEntry<float> Ergonomics;
+
+        internal static ConfigEntry<float> ClimbLength;
+        internal static ConfigEntry<float> ReturnCurve;
+        internal static ConfigEntry<float> Burst;
+
+        internal static ConfigEntry<float> HipVertical;
+        internal static ConfigEntry<float> HipHorizontal;
+        internal static ConfigEntry<float> HipDispersion;
+        internal static ConfigEntry<float> HipCamera;
+        internal static ConfigEntry<float> HipSway;
+        internal static ConfigEntry<float> HipConvergence;
+        internal static ConfigEntry<float> HipErgonomics;
+        internal static ConfigEntry<float> HipClimbLength;
+        internal static ConfigEntry<float> HipReturnCurve;
+        internal static ConfigEntry<float> HipBurst;
         internal static ConfigEntry<bool> ApplyButton;
+
 
         private const float PollInterval = 0.25f;
         private float _nextPoll;
         private string _loadedTemplateId;
         private bool _suppress;
 
+        /// <summary>Aiming state the cached profile was built for.</summary>
+        private bool _lastAiming;
+        private bool _aimingPending;
+        private float _aimingSince;
+        private float _refreshAt;
+        private int _refreshTries;
+
+        /// <summary>Weapon the game itself set up last, and when.</summary>
+        private static string _setupTemplateId;
+        private static float _setupAt;
+
+
+
+        /// <summary>Weapon whose profile is currently loaded into the F12 controls.</summary>
+        private string _slidersTemplateId;
+
         /// <summary>Profile of the weapon in hands, cached for the per-frame patches.</summary>
         internal static WeaponProfile CachedProfile { get; set; }
+
+        private static string _stanceCacheId;
+        private static bool _stanceCacheAiming;
+        private static WeaponProfile _stanceCacheProfile;
+
+        /// <summary>Forgets the stance resolved on the fly; call after every profile change.</summary>
+        private static void InvalidateStanceCache()
+        {
+            _stanceCacheId = null;
+            _stanceCacheProfile = null;
+        }
 
         private static System.Reflection.FieldInfo _shotgunDispersionField;
         private static bool _shotgunDispersionLooked;
@@ -56,11 +99,6 @@ namespace RecoilTweaker
         {
             Instance = this;
             Log = Logger;
-
-            // Sliders are rewritten on every weapon swap (the profile of the new gun is pushed
-            // into the menu), and with SaveOnConfigSet each of those writes would rewrite the
-            // .cfg file. Save explicitly instead: on "Set changes" and on quit.
-            Config.SaveOnConfigSet = false;
 
             try
             {
@@ -76,45 +114,108 @@ namespace RecoilTweaker
                 PluginDirectory = System.IO.Path.Combine(BepInEx.Paths.PluginPath, "RecoilTweaker");
             }
 
+            // 2.1.0 merged two F12 sections into "2. ADS recoil": keep the values a player
+            // already tuned by renaming the old section headers before the sliders are bound.
+            MigrateSectionNames();
+
+            // Sliders are rewritten on every weapon swap (the profile of the new gun is pushed
+            // into the menu), and with SaveOnConfigSet each of those writes would rewrite the
+            // .cfg file. Save explicitly instead: on "Set changes" and on quit.
+            Config.SaveOnConfigSet = false;
+
             Enabled = Config.Bind("1. General", "Mod enabled", true,
-                new ConfigDescription("Off: nothing is applied, recoil stays vanilla.",
-                    null, new ConfigurationManagerAttributes { Order = 100 }));
+                new ConfigDescription("Master switch. Off = the game's own recoil, nothing is touched.",
+                    null, new ConfigurationManagerAttributes { Order = 10 }));
 
-            PresetEntry = Config.Bind("2. Weapon", "Preset", Preset.Vanilla,
-                new ConfigDescription("Vanilla = 1.0 everywhere. Soft = classic recoil mod values. Custom = you changed the sliders yourself.",
-                    null, new ConfigurationManagerAttributes { Order = 95 }));
+            PresetEntry = Config.Bind("1. General", "Preset", Preset.Vanilla,
+                new ConfigDescription("Whole recoil feel in one click: Vanilla = untouched, Soft = gentle, Balanced = middle ground, Sharp = punchy and climbing, Laser = maximum control. Writes every slider in both recoil blocks; move any slider to get Custom.",
+                    null, new ConfigurationManagerAttributes { Order = 20 }));
 
-            Vertical = Config.Bind("2. Weapon", "Vertical recoil", 1f,
-                new ConfigDescription("Vertical kick of this weapon. 1.0 = untouched, 0.8 = 20% softer.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 90 }));
+            Vertical = Config.Bind("2. ADS recoil", "Vertical recoil", 1f,
+                new ConfigDescription("How hard the barrel kicks up. 0.8 = 20% less climb, 1.2 = 20% more.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 20 }));
 
-            Horizontal = Config.Bind("2. Weapon", "Horizontal recoil", 1f,
-                new ConfigDescription("Sideways kick of this weapon. 1.0 = untouched, 0.7 = 30% softer.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 89 }));
+            Horizontal = Config.Bind("2. ADS recoil", "Horizontal recoil", 1f,
+                new ConfigDescription("Sideways kick. 0.7 = 30% less left-right sway.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 21 }));
 
-            Dispersion = Config.Bind("2. Weapon", "Dispersion", 1f,
-                new ConfigDescription("Random spread of every shot (barrel deviation). 1.0 = untouched, 0.5 = half the spread, 2.0 = twice as wide.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 88 }));
+            Dispersion = Config.Bind("2. ADS recoil", "Dispersion", 1f,
+                new ConfigDescription("Random spread of each shot. 0.5 = twice tighter, 2.0 = twice wider.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 22 }));
 
-            Camera = Config.Bind("2. Weapon", "Camera kick", 1f,
-                new ConfigDescription("Camera punch. 1.0 = untouched.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 87 }));
+            Camera = Config.Bind("2. ADS recoil", "Camera kick", 1f,
+                new ConfigDescription("How much the camera punches with each shot.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 23 }));
 
-            Sway = Config.Bind("2. Weapon", "Aim sway", 1f,
-                new ConfigDescription("Sight drift while aiming. 1.0 = untouched.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 86 }));
+            Sway = Config.Bind("2. ADS recoil", "Aim sway", 1f,
+                new ConfigDescription("How much the sight drifts while aiming down the sights.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 24 }));
 
-            Convergence = Config.Bind("2. Weapon", "Convergence", 1f,
-                new ConfigDescription("How fast the weapon returns after a shot. 1.0 = untouched.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 85 }));
+            Convergence = Config.Bind("2. ADS recoil", "Convergence", 1f,
+                new ConfigDescription("How fast the barrel settles back after a shot. Higher = snappier.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 25 }));
 
-            Ergonomics = Config.Bind("2. Weapon", "Ergonomics", 1f,
-                new ConfigDescription("Handling of this weapon. 1.0 = untouched, above 1.0 = better handling.",
-                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 84 }));
+            Ergonomics = Config.Bind("2. ADS recoil", "Ergonomics", 1f,
+                new ConfigDescription("Weapon handling: come up to the sights faster, less weight penalty.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 26 }));
 
-            ApplyButton = Config.Bind("2. Weapon", "Set changes", false,
-                new ConfigDescription("Applies the sliders above to the weapon in your hands and remembers them for that weapon.",
-                    null, new ConfigurationManagerAttributes { Order = 80, CustomDrawer = DrawApplyButton }));
+            ClimbLength = Config.Bind("2. ADS recoil", "Climb length", 1f,
+                new ConfigDescription("How many shots the barrel keeps climbing before the burst settles. 0.5 = settles twice as fast, 2.0 = climbs twice as long.",
+                    new AcceptableValueRange<float>(0.25f, 3f), new ConfigurationManagerAttributes { Order = 27 }));
+
+            Burst = Config.Bind("2. ADS recoil", "Burst ramp", 1f,
+                new ConfigDescription("Kick of the later shots in a burst. 0.7 = later shots are softer, 1.3 = they hit harder.",
+                    new AcceptableValueRange<float>(0.3f, 1.7f), new ConfigurationManagerAttributes { Order = 28 }));
+
+            ReturnCurve = Config.Bind("2. ADS recoil", "Return curve", 1f,
+                new ConfigDescription("How far the barrel wanders off the straight return path. Vanilla values are tiny, so only values above 2.0 are noticeable.",
+                    new AcceptableValueRange<float>(0.1f, 5f), new ConfigurationManagerAttributes { Order = 29 }));
+
+            HipVertical = Config.Bind("3. Hipfire recoil", "Vertical recoil", 1f,
+                new ConfigDescription("Barrel kick up while shooting from the hip. 0.8 = 20% less climb, 1.2 = 20% more.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 10 }));
+
+            HipHorizontal = Config.Bind("3. Hipfire recoil", "Horizontal recoil", 1f,
+                new ConfigDescription("Sideways kick while shooting from the hip.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 11 }));
+
+            HipDispersion = Config.Bind("3. Hipfire recoil", "Dispersion", 1f,
+                new ConfigDescription("Random spread of each shot from the hip.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 12 }));
+
+            HipCamera = Config.Bind("3. Hipfire recoil", "Camera kick", 1f,
+                new ConfigDescription("Camera punch per shot from the hip.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 13 }));
+
+            HipSway = Config.Bind("3. Hipfire recoil", "Aim sway", 1f,
+                new ConfigDescription("Sight drift from the hip.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 14 }));
+
+            HipConvergence = Config.Bind("3. Hipfire recoil", "Convergence", 1f,
+                new ConfigDescription("How fast the barrel settles after a hipfire shot.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 15 }));
+
+            HipErgonomics = Config.Bind("3. Hipfire recoil", "Ergonomics", 1f,
+                new ConfigDescription("Weapon handling while firing from the hip.",
+                    new AcceptableValueRange<float>(0.05f, 3f), new ConfigurationManagerAttributes { Order = 16 }));
+
+            HipClimbLength = Config.Bind("3. Hipfire recoil", "Climb length", 1f,
+                new ConfigDescription("How many hipfire shots the barrel keeps climbing.",
+                    new AcceptableValueRange<float>(0.25f, 3f), new ConfigurationManagerAttributes { Order = 17 }));
+
+            HipBurst = Config.Bind("3. Hipfire recoil", "Burst ramp", 1f,
+                new ConfigDescription("Kick of the later hipfire shots in a burst.",
+                    new AcceptableValueRange<float>(0.3f, 1.7f), new ConfigurationManagerAttributes { Order = 18 }));
+
+            HipReturnCurve = Config.Bind("3. Hipfire recoil", "Return curve", 1f,
+                new ConfigDescription("Barrel wander off the return path after a hipfire shot.",
+                    new AcceptableValueRange<float>(0.1f, 5f), new ConfigurationManagerAttributes { Order = 19 }));
+
+            ApplyButton = Config.Bind("4. Apply", "Set changes", false,
+                new ConfigDescription("Applies the sliders to the weapon in your hands and remembers them for it.",
+                    null, new ConfigurationManagerAttributes { Order = 10, CustomDrawer = DrawApplyButton }));
+
+
 
             Config.SettingChanged += OnSettingChanged;
 
@@ -125,6 +226,43 @@ namespace RecoilTweaker
 
             Log.LogInfo("[RecoilTweaker] loaded; per-weapon profiles in " +
                         System.IO.Path.Combine(PluginDirectory, "weapons.json"));
+        }
+
+        /// <summary>
+        /// Renames the F12 sections of builds before 2.1.0 so their values are not lost when the
+        /// weapon and character sliders were merged into one list.
+        /// </summary>
+        private void MigrateSectionNames()
+        {
+            try
+            {
+                string path = Config.ConfigFilePath;
+
+                if (!System.IO.File.Exists(path))
+                {
+                    return;
+                }
+
+                string text = System.IO.File.ReadAllText(path);
+
+                if (!text.Contains("[2. Weapon]") && !text.Contains("[3. Character]") &&
+                    !text.Contains("[2. Recoil features]") && !text.Contains("[3. Apply]"))
+                {
+                    return;
+                }
+
+                text = text.Replace("[2. Weapon]", "[2. ADS recoil]")
+                    .Replace("[3. Character]", "[2. ADS recoil]")
+                    .Replace("[2. Recoil features]", "[2. ADS recoil]")
+                    .Replace("[3. Apply]", "[4. Apply]");
+
+                System.IO.File.WriteAllText(path, text);
+                Config.Reload();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] could not rename the old config sections: " + ex.Message);
+            }
         }
 
         /// <summary>Writes the F12 state to the .cfg (SaveOnConfigSet is off to avoid churn).</summary>
@@ -163,6 +301,7 @@ namespace RecoilTweaker
 
             if (ReferenceEquals(setting, PresetEntry))
             {
+                // One preset covers the whole feel: it writes every slider below.
                 ApplyPresetValues(PresetEntry.Value);
                 return;
             }
@@ -170,21 +309,35 @@ namespace RecoilTweaker
             if (ReferenceEquals(setting, Vertical) || ReferenceEquals(setting, Horizontal) ||
                 ReferenceEquals(setting, Dispersion) || ReferenceEquals(setting, Camera) ||
                 ReferenceEquals(setting, Sway) || ReferenceEquals(setting, Convergence) ||
-                ReferenceEquals(setting, Ergonomics))
+                ReferenceEquals(setting, Ergonomics) || ReferenceEquals(setting, ClimbLength) ||
+                ReferenceEquals(setting, Burst) || ReferenceEquals(setting, ReturnCurve) ||
+                ReferenceEquals(setting, HipVertical) || ReferenceEquals(setting, HipHorizontal) ||
+                ReferenceEquals(setting, HipDispersion) || ReferenceEquals(setting, HipCamera) ||
+                ReferenceEquals(setting, HipSway) || ReferenceEquals(setting, HipConvergence) ||
+                ReferenceEquals(setting, HipErgonomics) || ReferenceEquals(setting, HipClimbLength) ||
+                ReferenceEquals(setting, HipBurst) || ReferenceEquals(setting, HipReturnCurve))
             {
-                if (PresetEntry.Value != Preset.Custom)
-                {
-                    _suppress = true;
+                // A hand-made mix is not a preset any more.
+                SetPresetEntry(Preset.Custom);
+            }
+        }
 
-                    try
-                    {
-                        PresetEntry.Value = Preset.Custom;
-                    }
-                    finally
-                    {
-                        _suppress = false;
-                    }
-                }
+        private void SetPresetEntry(Preset preset)
+        {
+            if (PresetEntry.Value == preset)
+            {
+                return;
+            }
+
+            _suppress = true;
+
+            try
+            {
+                PresetEntry.Value = preset;
+            }
+            finally
+            {
+                _suppress = false;
             }
         }
 
@@ -212,31 +365,130 @@ namespace RecoilTweaker
 
             string templateId = TemplateIdOf(weapon);
 
-            if (templateId == null || templateId == _loadedTemplateId)
+            if (templateId == null)
             {
                 return;
             }
 
-            _loadedTemplateId = templateId;
-
-            // A weapon that has never been configured starts from the Soft preset instead of
-            // Vanilla, so the first time it is taken in hands it already feels right.
-            if (!ProfileStore.Has(templateId))
+            if (templateId != _loadedTemplateId)
             {
-                WeaponProfile soft = ProfileStore.Soft();
+                _loadedTemplateId = templateId;
 
-                soft.Name = SavedName(weapon);
-                ProfileStore.Put(templateId, soft);
+                // A weapon that has never been configured starts from the Soft preset instead of
+                // Vanilla, so the first time it is taken in hands it already feels right.
+                if (!ProfileStore.Has(templateId))
+                {
+                    WeaponProfile soft = ProfileStore.Soft();
 
-                Log.LogInfo("[RecoilTweaker] new weapon " + templateId + " (" + soft.Name +
-                            ") -> default preset Soft");
+                    soft.Name = SavedName(weapon);
+                    ProfileStore.Put(templateId, soft);
+
+                    Log.LogInfo("[RecoilTweaker] new weapon " + templateId + " (" + soft.Name +
+                                ") -> default preset Soft");
+                }
+
+                LoadProfileIntoSliders(templateId);
+                _refreshAt = Time.time + 0.2f;
+                _refreshTries = 0;
+
+                // No forced refresh here. The game recalculates the recoil parameters itself when a
+                // weapon comes into hands (InitWeaponData -> SubscribeToWeapon ->
+                // OnWeaponParametersChanged) and our prefixes are already in that path, so the saved
+                // profile is applied anyway. Repeating the calculation from here was a 2.0.2
+                // regression: the extra RecalculateRecoilParamsOnChangeWeapon ran while
+                // IncomingRotationStrengthMultiplier was still wound up by the previous weapon's
+                // shots, which produced a one-off kick far above vanilla right after a weapon swap.
             }
 
-            LoadProfileIntoSliders(templateId);
+            // Stance switch: the recoil parameters are baked when the game recalculates them, so
+            // changing between aiming and hipfire has to re-run that calculation. It waits for the
+            SyncStance(weapon);
+            ApplyPendingRefresh(weapon);
+        }
 
-            // The game already recalculated recoil for this weapon before the profile was loaded
-            // into the menu, so refresh once with the saved values to make the swap instant.
-            RefreshHeldWeapon(weapon, CachedProfile);
+
+        /// <summary>
+        /// The game recalculates the recoil parameters only while the weapon is being set up, and
+        /// at that moment the controller can still report the weapon that was in hands before.
+        /// One refresh shortly after the swap makes sure the weapon in hands got its numbers.
+        /// </summary>
+        private void ApplyPendingRefresh(Weapon weapon)
+        {
+            if (_refreshAt <= 0f || Time.time < _refreshAt)
+            {
+                return;
+            }
+
+            if (!Enabled.Value || _loadedTemplateId == null || !ReferenceEquals(GetHeldWeapon(), weapon))
+            {
+                _refreshAt = 0f;
+
+                return;
+            }
+
+            // The setup path already recalculated the recoil with this weapon, so there is
+            // nothing to repair - and a second reset would only restart the climb.
+            if (string.Equals(_setupTemplateId, _loadedTemplateId, StringComparison.OrdinalIgnoreCase) &&
+                Time.time - _setupAt < 1.5f)
+            {
+                _refreshAt = 0f;
+
+                return;
+            }
+
+            // Never recalculate in the middle of a burst: the process reset restarts the climb.
+            // After a few tries the shot counter is assumed to be stale, so the refresh happens
+            // anyway instead of waiting for a burst that never ends.
+            if (BurstInProgress() && _refreshTries < 5)
+            {
+                _refreshTries++;
+                _refreshAt = Time.time + 0.2f;
+
+                return;
+            }
+
+            _refreshAt = 0f;
+
+            WeaponProfile profile = ProfileFor(weapon);
+
+            if (profile != null)
+            {
+                Log.LogInfo("[RecoilTweaker] " + _loadedTemplateId +
+                            ": no recalculation after the weapon swap, applying the profile");
+                RefreshHeldWeapon(weapon, profile);
+            }
+        }
+
+        /// <summary>Remembers that the game recalculated the recoil for this weapon by itself.</summary>
+        internal static void NoteWeaponSetup(Weapon weapon)
+        {
+            if (weapon == null)
+            {
+                return;
+            }
+
+            _setupTemplateId = TemplateIdOf(weapon);
+            _setupAt = Time.time;
+        }
+
+        /// <summary>True while an automatic burst is still running.</summary>
+        private static bool BurstInProgress()
+        {
+            try
+            {
+                EFT.Player player = MainPlayer();
+                ProceduralWeaponAnimation pwa = player == null ? null : player.ProceduralWeaponAnimation;
+                ShotEffector effector = pwa == null ? null : pwa.Shootingg;
+                IRecoilShotEffect effect = effector == null ? null : effector.CurrentRecoilEffect;
+                System.Reflection.FieldInfo indexField =
+                    effect == null ? null : AccessTools.Field(effect.GetType(), "_autoFireShotIndex");
+
+                return indexField != null && (int)indexField.GetValue(effect) > 1;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>F12 drawer for "Set changes": a button, not a checkbox.</summary>
@@ -268,13 +520,30 @@ namespace RecoilTweaker
                 Sway.Value = profile.Sway;
                 Convergence.Value = profile.Convergence;
                 Ergonomics.Value = profile.Ergonomics;
+                ClimbLength.Value = profile.ClimbLength;
+                ReturnCurve.Value = profile.ReturnCurve;
+                Burst.Value = profile.Burst;
+
+                HipVertical.Value = profile.HipVertical;
+                HipHorizontal.Value = profile.HipHorizontal;
+                HipDispersion.Value = profile.HipDispersion;
+                HipCamera.Value = profile.HipCamera;
+                HipSway.Value = profile.HipSway;
+                HipConvergence.Value = profile.HipConvergence;
+                HipErgonomics.Value = profile.HipErgonomics;
+                HipClimbLength.Value = profile.HipClimbLength;
+                HipBurst.Value = profile.HipBurst;
+                HipReturnCurve.Value = profile.HipReturnCurve;
             }
             finally
             {
                 _suppress = false;
             }
 
-            CachedProfile = profile;
+            _lastAiming = AimingNow();
+            _slidersTemplateId = templateId;
+            CachedProfile = EffectiveStance(profile);
+            InvalidateStanceCache();
 
             Log.LogInfo("[RecoilTweaker] weapon " + templateId + " -> preset " + profile.Preset +
                         (profile.IsVanilla ? " (vanilla)" : " (v " + profile.Vertical.ToString("0.##") +
@@ -286,15 +555,7 @@ namespace RecoilTweaker
         {
             WeaponProfile source;
 
-            if (preset == Preset.Soft)
-            {
-                source = ProfileStore.Soft();
-            }
-            else if (preset == Preset.Vanilla)
-            {
-                source = ProfileStore.Vanilla();
-            }
-            else
+            if (!ProfileStore.TryPreset(preset, out source))
             {
                 return;
             }
@@ -310,6 +571,20 @@ namespace RecoilTweaker
                 Sway.Value = source.Sway;
                 Convergence.Value = source.Convergence;
                 Ergonomics.Value = source.Ergonomics;
+                ClimbLength.Value = source.ClimbLength;
+                Burst.Value = source.Burst;
+                ReturnCurve.Value = source.ReturnCurve;
+
+                HipVertical.Value = source.HipVertical;
+                HipHorizontal.Value = source.HipHorizontal;
+                HipDispersion.Value = source.HipDispersion;
+                HipCamera.Value = source.HipCamera;
+                HipSway.Value = source.HipSway;
+                HipConvergence.Value = source.HipConvergence;
+                HipErgonomics.Value = source.HipErgonomics;
+                HipClimbLength.Value = source.HipClimbLength;
+                HipBurst.Value = source.HipBurst;
+                HipReturnCurve.Value = source.HipReturnCurve;
             }
             finally
             {
@@ -336,6 +611,14 @@ namespace RecoilTweaker
                 return;
             }
 
+            if (!string.Equals(_slidersTemplateId, templateId, StringComparison.OrdinalIgnoreCase))
+            {
+                LoadProfileIntoSliders(templateId);
+                Notify("Recoil: " + ShortName(weapon) + " loaded, press Set changes again");
+
+                return;
+            }
+
             WeaponProfile profile = new WeaponProfile
             {
                 Name = SavedName(weapon),
@@ -346,11 +629,27 @@ namespace RecoilTweaker
                 Camera = Camera.Value,
                 Sway = Sway.Value,
                 Convergence = Convergence.Value,
-                Ergonomics = Ergonomics.Value
+                Ergonomics = Ergonomics.Value,
+                ClimbLength = ClimbLength.Value,
+                ReturnCurve = ReturnCurve.Value,
+                Burst = Burst.Value,
+                HipVertical = HipVertical.Value,
+                HipHorizontal = HipHorizontal.Value,
+                HipDispersion = HipDispersion.Value,
+                HipCamera = HipCamera.Value,
+                HipSway = HipSway.Value,
+                HipConvergence = HipConvergence.Value,
+                HipErgonomics = HipErgonomics.Value,
+                HipClimbLength = HipClimbLength.Value,
+                HipBurst = HipBurst.Value,
+                HipReturnCurve = HipReturnCurve.Value,
+                Schema = ProfileStore.CurrentSchema
             };
 
             ProfileStore.Put(templateId, profile);
-            CachedProfile = profile;
+            _lastAiming = AimingNow();
+            CachedProfile = EffectiveStance(profile);
+            InvalidateStanceCache();
 
             try
             {
@@ -368,9 +667,12 @@ namespace RecoilTweaker
                         ", camera " + profile.Camera.ToString("0.###") +
                         ", sway " + profile.Sway.ToString("0.###") +
                         ", convergence " + profile.Convergence.ToString("0.###") +
-                        ", ergonomics " + profile.Ergonomics.ToString("0.###"));
+                        ", ergonomics " + profile.Ergonomics.ToString("0.###") +
+                        ", climb " + profile.ClimbLength.ToString("0.###") +
+                        ", returnCurve " + profile.ReturnCurve.ToString("0.###") +
+                        ", burst " + profile.Burst.ToString("0.###"));
 
-            RefreshHeldWeapon(weapon, profile);
+            RefreshHeldWeapon(weapon, EffectiveStance(profile));
 
             Notify(profile.IsVanilla
                 ? "Recoil: " + ShortName(weapon) + " is vanilla"
@@ -413,18 +715,19 @@ namespace RecoilTweaker
                     profile = null;
                 }
 
-                effector.OnWeaponParametersChanged();
-                ApplyConvergence(pwa, effector, ((IWeapon)weapon).WeaponTemplate, profile);
-                ApplyShotgunDispersion(controller, profile);
-
+                // The ergonomic weight has to be recomputed first: the aim speed below is derived from it.
                 if (controller != null)
                 {
                     controller.RecalculateErgonomic();
                 }
 
-                // Recomputes the aiming speed the same way the game does on every weapon setup,
-                // so the ergonomics slider is felt right after "set changes".
+                // One recalculation only. UpdateWeaponVariables already calls OnWeaponParametersChanged,
+                // and a second pass in the same frame resets the hand rotation twice - that is what made
+                // repeated weapon/stance switches feel like the old numbers were mixed in.
                 pwa.UpdateWeaponVariables();
+
+                ApplyConvergence(pwa, effector, ((IWeapon)weapon).WeaponTemplate, profile);
+                ApplyShotgunDispersion(controller, profile);
             }
             catch (Exception ex)
             {
@@ -515,6 +818,7 @@ namespace RecoilTweaker
                 rotation.ReturnSpeed = template.RecoilReturnSpeedHandRotation *
                                        Mathf.Max(0.01f, baseConvergence) *
                                        ours;
+
             }
             catch (Exception ex)
             {
@@ -676,6 +980,133 @@ namespace RecoilTweaker
             }
         }
 
+        /// <summary>True when the player is currently aiming down the sights.</summary>
+        internal static bool AimingNow()
+        {
+            try
+            {
+                EFT.Player player = MainPlayer();
+
+                if (player == null)
+                {
+                    return false;
+                }
+
+                EFT.Player.FirearmController controller = player.HandsController as EFT.Player.FirearmController;
+
+                return controller != null && controller.IsAiming;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// The stored profile with the multipliers of the current stance in the regular fields:
+        /// aiming uses the ADS block, hipfire copies the hipfire block over. Returning a copy per
+        /// stance keeps every patch unchanged - they always read the same ten fields.
+        /// </summary>
+        internal static WeaponProfile EffectiveStance(WeaponProfile profile)
+        {
+            if (profile == null || AimingNow())
+            {
+                return profile;
+            }
+
+            WeaponProfile hip = profile.Clone();
+
+            hip.Vertical = profile.HipVertical;
+            hip.Horizontal = profile.HipHorizontal;
+            hip.Dispersion = profile.HipDispersion;
+            hip.Camera = profile.HipCamera;
+            hip.Sway = profile.HipSway;
+            hip.Convergence = profile.HipConvergence;
+            hip.Ergonomics = profile.HipErgonomics;
+            hip.ClimbLength = profile.HipClimbLength;
+            hip.ReturnCurve = profile.HipReturnCurve;
+            hip.Burst = profile.HipBurst;
+
+            return hip;
+        }
+
+        /// <summary>
+        /// Rebuilds the cached profile when the stance changed and applies it at once - also in the
+        /// middle of a burst, so raising the sights switches the numbers immediately.
+        /// </summary>
+        private void SyncStance(Weapon weapon)
+        {
+            if (weapon == null || _loadedTemplateId == null)
+            {
+                return;
+            }
+
+            bool aiming = AimingNow();
+
+            if (aiming == _lastAiming)
+            {
+                _aimingPending = aiming;
+                _aimingSince = Time.time;
+
+                return;
+            }
+
+            // IsAiming flickers while the weapon is being raised, and every switch rebuilds the
+            // recoil, so only a stance that stays put for a moment counts.
+            if (_aimingPending != aiming)
+            {
+                _aimingPending = aiming;
+                _aimingSince = Time.time;
+
+                return;
+            }
+
+            if (Time.time - _aimingSince < 0.15f)
+            {
+                return;
+            }
+
+            _lastAiming = aiming;
+
+            CachedProfile = EffectiveStance(ProfileStore.Get(_loadedTemplateId));
+
+            if (Enabled.Value && CachedProfile != null && !CachedProfile.IsVanilla)
+            {
+                RecoilProcessBase rotation = HandRotation();
+
+                Vector3 offset = rotation == null ? Vector3.zero : rotation.Current;
+
+                RefreshHeldWeapon(weapon, CachedProfile);
+
+                if (rotation != null)
+                {
+                    rotation.Current = offset;
+                }
+
+                return;
+            }
+
+            RefreshHeldWeapon(weapon, null);
+        }
+
+        /// <summary>The hand rotation process of the local player, or null when nothing is held.</summary>
+        private static RotationRecoilProcessBase HandRotation()
+        {
+            try
+            {
+                EFT.Player player = MainPlayer();
+                ProceduralWeaponAnimation pwa = player == null ? null : player.ProceduralWeaponAnimation;
+                ShotEffector effector = pwa == null ? null : pwa.Shootingg;
+                IRecoilShotEffect effect = effector == null ? null : effector.CurrentRecoilEffect;
+
+                return effect == null ? null : effect.HandRotationRecoilEffect;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>
         /// Profile of the given item, resolved from the saved profiles on every call.
         /// Deliberately independent of the F12 state: the game may recalculate recoil while
@@ -695,9 +1126,28 @@ namespace RecoilTweaker
                 return null;
             }
 
-            WeaponProfile profile = ProfileStore.Get(templateId);
+            bool aiming = AimingNow();
 
-            return profile != null && !profile.IsVanilla ? profile : null;
+            if (_stanceCacheProfile != null && _stanceCacheAiming == aiming &&
+                string.Equals(_stanceCacheId, templateId, StringComparison.OrdinalIgnoreCase))
+            {
+                return _stanceCacheProfile.IsVanilla ? null : _stanceCacheProfile;
+            }
+
+            WeaponProfile stored = ProfileStore.Get(templateId);
+
+            if (stored == null)
+            {
+                return null;
+            }
+
+            WeaponProfile effective = EffectiveStance(stored);
+
+            _stanceCacheId = templateId;
+            _stanceCacheAiming = aiming;
+            _stanceCacheProfile = effective;
+
+            return effective == null || effective.IsVanilla ? null : effective;
         }
 
         /// <summary>Profile that should be applied right now, or null when the mod is off / weapon is vanilla.</summary>
@@ -734,12 +1184,18 @@ namespace RecoilTweaker
         {
             try
             {
-                if (!string.IsNullOrEmpty(weapon.ShortName))
+                // 4.1.6 exposes only localization keys on the template ("<id> ShortName"),
+                // so the readable name has to come from the locale helper.
+                string localized = weapon.LocalizedShortName();
+
+                if (!string.IsNullOrEmpty(localized) &&
+                    !ProfileStore.IsPlaceholderName(localized, weapon.TemplateId.ToString()))
                 {
-                    return weapon.ShortName;
+                    return localized;
                 }
 
-                if (weapon.Template != null && !string.IsNullOrEmpty(weapon.Template.Name))
+                if (weapon.Template != null && !string.IsNullOrEmpty(weapon.Template.Name) &&
+                    !ProfileStore.IsPlaceholderName(weapon.Template.Name, weapon.TemplateId.ToString()))
                 {
                     return weapon.Template.Name;
                 }
@@ -754,26 +1210,12 @@ namespace RecoilTweaker
 
         private static string ShortName(Weapon weapon)
         {
-            try
-            {
-                if (!string.IsNullOrEmpty(weapon.ShortName))
-                {
-                    return weapon.ShortName;
-                }
+            string name = SavedName(weapon);
 
-                if (!string.IsNullOrEmpty(weapon.Name))
-                {
-                    return weapon.Name;
-                }
-            }
-            catch
-            {
-                // fall through to the generic label
-            }
-
-            return "weapon";
+            return string.IsNullOrEmpty(name) ? "weapon" : name;
         }
 
+        /// <summary>Show a short message on the HUD; notifications are cosmetic only.</summary>
         internal static void Notify(string message)
         {
             try
@@ -793,5 +1235,8 @@ namespace RecoilTweaker
     {
         public int? Order;
         public Action<ConfigEntryBase> CustomDrawer;
+
+        /// <summary>Hidden behind the Advanced toggle of ConfigurationManager when true.</summary>
+        public bool? IsAdvanced;
     }
 }

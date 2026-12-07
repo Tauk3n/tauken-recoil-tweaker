@@ -1,4 +1,4 @@
-﻿# Tauken's Recoil Tweaker
+# Tauken's Recoil Tweaker
 
 A client-side recoil tuner for **SPT 4.1.6**. It keeps a separate profile **per weapon** and
 applies it only to **your own** shots: bots, loot, traders and the item database stay vanilla.
@@ -24,10 +24,38 @@ recoil calculations and restored immediately afterwards, so no item is left modi
 
 `1.0` = untouched. Lower = softer, higher = harsher. Range is `0.05 ... 3.0`.
 
+### Two stances: aiming and hipfire
+
+Every setting above exists **twice**: once for shooting while aiming down the sights (`2. ADS recoil`)
+and once for shooting from the hip (`3. Hipfire recoil`). The game switches between the two blocks by
+itself the moment you raise or lower the weapon: aiming uses the ADS numbers, shooting without aiming
+uses the hipfire numbers. Nothing to press, nothing to toggle.
+
+The switch is instant, also in the middle of a burst: raise the sights while holding the trigger and the
+next shots already use the ADS numbers. The weapon keeps its current visual recoil offset, so nothing
+jumps when the numbers change.
+
+`1.0` in the hipfire block means vanilla hipfire, so leaving a block alone keeps the game's own feel for
+that stance. Presets fill both blocks with the same numbers, so a fresh weapon feels the same in both
+stances; tune the hipfire block alone if you want hipfire to be harsher or softer than aiming.
+
+### Burst shape
+
+The last three sliders change *how* the recoil behaves, not how strong it is. The game reads them
+when it rebuilds the recoil parameters (taking the weapon in hands, mounting, folding a stock,
+installing a mod), so **Set changes** applies them at once.
+
+| Setting | What it changes | Range |
+|---|---|---|
+| Climb length | How many shots the weapon climbs before the pattern settles: below `1.0` it stops climbing sooner, above `1.0` it keeps climbing (`RecoilStableIndexShot`) | 0.25 ... 3.0 |
+| Burst ramp | How the kick builds up through an automatic burst: below `1.0` the later shots are softer, above `1.0` they hit harder | 0.3 ... 1.7 |
+| Return curve | How far the weapon wanders off the straight return path. Vanilla values are tiny, so only values above `2.0` are noticeable | 0.1 ... 5.0 |
+
 ## How the per-weapon part works
 
 * Every weapon template id has its own profile, stored in
   `BepInEx/plugins/RecoilTweaker/weapons.json` - right next to the mod DLL, so the whole mod lives in one folder.
+  Your F12 settings stay where every BepInEx mod keeps them: BepInEx/config/tauken.recoil.tweaker.client.cfg.
 * Take a weapon in hands: its saved profile is loaded into the F12 menu. A weapon that has never been configured gets the `Soft` preset automatically, so it already feels right the first time.
 * Change the sliders and click the **Set changes** button right there in the F12 window: the values are
   applied now and remembered for that weapon.
@@ -36,19 +64,28 @@ recoil calculations and restored immediately afterwards, so no item is left modi
 
 ## Presets
 
-* `Vanilla` - everything `1.0`.
-* `Soft` - the default preset every new weapon starts from: vertical `0.8`, horizontal `0.7`,
-  dispersion `0.85`, camera `0.85`, sway `0.75`, convergence `1.1`, ergonomics `1.2`.
-* `Custom` - switches on automatically as soon as you move any slider yourself.
+One preset covers the whole recoil feel: picking it writes all ten sliders in **both** blocks (ADS and
+hipfire). After that you can move any slider - that switches the weapon to `Custom`.
 
+| Preset | Vertical | Horizontal | Dispersion | Camera | Sway | Convergence | Ergonomics | Climb | Burst | Curve |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `Vanilla` | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| `Soft` | 0.8 | 0.7 | 0.85 | 0.85 | 0.75 | 1.1 | 1.2 | 0.6 | 0.7 | 1.0 |
+| `Balanced` | 0.85 | 0.8 | 0.9 | 0.85 | 0.8 | 1.15 | 1.15 | 0.85 | 0.85 | 1.0 |
+| `Sharp` | 1.15 | 1.05 | 0.95 | 1.0 | 1.0 | 1.0 | 1.0 | 1.4 | 1.3 | 1.0 |
+| `Laser` | 0.65 | 0.55 | 0.8 | 0.7 | 0.6 | 1.25 | 1.3 | 0.5 | 0.6 | 1.0 |
+
+`Soft` is what a freshly configured weapon starts from. `Balanced` sits between it and vanilla,
+`Sharp` is punchier and climbs longer, `Laser` is the most controllable. `Custom` switches on as soon
+as you move any slider and keeps exactly the values you left.
 ## F12 layout
 
 ```
 Tauken's Recoil Tweaker
 1. General
    Mod enabled                    (on/off)
-2. Weapon
-   Preset                         (Vanilla / Soft / Custom)
+   Preset                         (Vanilla / Soft / Balanced / Sharp / Laser / Custom)
+2. ADS recoil
    Vertical recoil
    Horizontal recoil
    Dispersion
@@ -56,9 +93,14 @@ Tauken's Recoil Tweaker
    Aim sway
    Convergence
    Ergonomics
+   Climb length
+   Burst ramp
+   Return curve
+3. Hipfire recoil
+   (the same ten sliders, used when you are not aiming)
+4. Apply
    Set changes                    [ button ]
 ```
-
 There are no keybinds: everything is done inside the F12 window.
 
 ## Installation
@@ -76,7 +118,7 @@ No server-side component, no dependency on other mods.
 ## Removal
 
 Delete `BepInEx/plugins/RecoilTweaker/` (it holds the DLL, the README and your `weapons.json`)
-and, if you want a clean slate, `BepInEx/config/tauken.recoil.tweaker.client.cfg`.
+The settings file in `BepInEx/config/` can be deleted too.
 
 ## How it is implemented
 
@@ -102,6 +144,12 @@ and, if you want a clean slate, `BepInEx/config/tauken.recoil.tweaker.client.cfg
   speed) after every weapon setup, because the game recreates it from the template and the global
   aiming config on each equip, mount, stock fold or mod install.
 * **Set changes** also triggers the game's own recoil recalculation, so the change is felt immediately.
+* `NewRecoilShotEffect.GetMultiplierByShotIndex` - postfix scales the burst ramp the game builds from
+  the shot index and `RecoilStableShotIndex` (`Clamp(index, 1, stable) / stable`) by a curve from
+  `1.0` to your `Burst ramp` value.
+* The shape fields (`RecoilStableIndexShot` for `Climb length`, `RecoilReturnPathOffsetHandRotation`
+  for `Return curve`) are scaled inside the same borrow-and-restore prefix as the kick strengths, so
+  the per-shot code simply uses the new values.
 
 Every patch checks that the call belongs to the local player, so nothing leaks to AI.
 
@@ -115,6 +163,33 @@ Every patch checks that the call belongs to the local player, so nothing leaks t
 * Profiles are read when the weapon is taken in hands, so the F12 menu always shows the weapon you are holding.
 
 ## Changelog
+
+### 2.0.3
+
+* **Two stances**: the sliders are split into `2. ADS recoil` and `3. Hipfire recoil`, and the mod
+  switches between them by itself when you raise or lower the weapon - also in the middle of a burst.
+* The old `2. Weapon` and `3. Character` pages are gone: **Preset** lives in `1. General` and writes all
+  ten sliders of both blocks at once, moving any slider switches the list to `Custom`, and **Set
+  changes** sits at the bottom in its own `4. Apply` section.
+* New presets next to `Vanilla` and `Soft`: `Balanced`, `Sharp` and `Laser`; `Soft` now shapes the
+  burst as well and is applied automatically to a weapon you have never configured.
+* Short hints under every option; `Kick angle` and `Settle step` were removed because they did not do
+  what their names promised.
+* Readable weapon names in `weapons.json` instead of raw localization keys.
+
+**Fixed**
+
+* `Dispersion` now really widens the spread (barrel deviation and shotgun pellets), and `Ergonomics`
+  changes how fast the weapon comes up without changing how loud your aiming sounds to others.
+* A weapon taken right after another one keeps its own recoil: the profile is resolved through the
+  weapon in hands, and a swap without a game recalculation is refreshed once - never mid-burst.
+* Hipfire values of one weapon no longer show up on another one, and the burst length is no longer
+  left scaled up on the shared weapon template, so the pattern stops drifting.
+* `Set changes` applies the block of the stance you are in (hipfire included) and can no longer write
+  the previous weapon's sliders.
+* Turning the mod off restores vanilla immediately; out-of-range values in `weapons.json` are clamped,
+  a broken file is set aside as `.broken-<date>` instead of being overwritten, and every save keeps a
+  `weapons.json.bak`.
 
 ### 2.0.2
 * A weapon that was never configured now starts from the `Soft` preset as soon as you take it in

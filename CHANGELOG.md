@@ -1,8 +1,49 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.3] - 2026-12-07
+
+### Added
+
+- **Two stances**: `2. ADS recoil` and `3. Hipfire recoil` blocks with the same ten sliders, switched
+  automatically when the weapon is raised or lowered - also in the middle of a burst.
+- New presets next to `Vanilla` and `Soft`: `Balanced`, `Sharp` and `Laser`. A preset writes all ten
+  sliders of both blocks at once and is applied automatically to a weapon that was never configured.
+- Readable weapon names in `weapons.json` instead of the raw localization keys.
+
+### Changed
+
+- One settings page per purpose: the old `2. Weapon` and `3. Character` sections are gone, the preset
+  list lives in `1. General`, and `Set changes` sits at the bottom in its own `4. Apply` section.
+- Every option has a one-line hint; the two pattern sliders that did nothing useful (`Kick angle`,
+  `Settle step`) were removed.
+- `Soft` also shapes the burst now (`Climb length` 0.6, `Burst ramp` 0.7).
+- Settings stay in `BepInEx/config/tauken.recoil.tweaker.client.cfg`; profiles stay next to the plugin,
+  are written atomically and keep a `weapons.json.bak`.
+
+### Fixed
+
+- `Dispersion` really widens the spread: barrel deviation for every shot and the pellet pattern of
+  shotguns. It was patching a method that the game never calls.
+- `Ergonomics` changes how fast the weapon comes up (the game derives aiming speed from the ergonomic
+  weight) without changing how loud your aiming sounds to other players.
+- A weapon taken right after another one keeps its own recoil: the profile is resolved through the
+  weapon in hands, and a swap that the game did not recalculate is refreshed once, never mid-burst.
+- Hipfire values of one weapon no longer show up on another one, and the burst length is no longer
+  left scaled on the shared weapon template, so the pattern stops drifting.
+- `Set changes` applies the block of the current stance (hipfire included) and can no longer write the
+  previous weapon's sliders into a freshly equipped one.
+- Turning the mod off restores vanilla behaviour immediately; out-of-range values in `weapons.json` are
+  clamped on load, a broken file is set aside as `weapons.json.broken-<date>` instead of being
+  overwritten, and a failure in a patch can no longer swallow game exceptions.
+
+### Notes
+
+- Updating from 2.0.0 - 2.0.2: copy the files over, `weapons.json` is migrated automatically.
+- The `Presets`, `Kick angle` and `Settle step` keys left in the old `.cfg` are ignored.
 
 ## [2.0.2] - 2026-12-05
 

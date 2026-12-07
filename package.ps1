@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Packs a ready-to-install zip from the built DLL and the files in packaging/.
 
@@ -12,14 +12,14 @@
     The archive keeps forward slashes so it unpacks correctly on any OS.
 
 .EXAMPLE
-    .\package.ps1 -Version 2.0.4
+    .\package.ps1 -Version 2.0.3
 
 .EXAMPLE
-    .\package.ps1 -Version 2.0.4 -SkipBuild
+    .\package.ps1 -Version 2.0.3 -SkipBuild
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '2.0.2',
+    [string]$Version = '2.0.3',
     [switch]$SkipBuild,
     [string]$SPTDir
 )
@@ -67,3 +67,5 @@ finally { $archive.Dispose() }
 
 $info = Get-Item $zip
 '{0}  {1} bytes  sha256 {2}' -f $info.Name, $info.Length, (Get-FileHash $zip -Algorithm SHA256).Hash
+
+
