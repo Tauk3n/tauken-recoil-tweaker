@@ -166,30 +166,11 @@ Every patch checks that the call belongs to the local player, so nothing leaks t
 
 ### 2.0.3
 
-* **Two stances**: the sliders are split into `2. ADS recoil` and `3. Hipfire recoil`, and the mod
-  switches between them by itself when you raise or lower the weapon - also in the middle of a burst.
-* The old `2. Weapon` and `3. Character` pages are gone: **Preset** lives in `1. General` and writes all
-  ten sliders of both blocks at once, moving any slider switches the list to `Custom`, and **Set
-  changes** sits at the bottom in its own `4. Apply` section.
-* New presets next to `Vanilla` and `Soft`: `Balanced`, `Sharp` and `Laser`; `Soft` now shapes the
-  burst as well and is applied automatically to a weapon you have never configured.
-* Short hints under every option; `Kick angle` and `Settle step` were removed because they did not do
-  what their names promised.
-* Readable weapon names in `weapons.json` instead of raw localization keys.
-
-**Fixed**
-
-* `Dispersion` now really widens the spread (barrel deviation and shotgun pellets), and `Ergonomics`
-  changes how fast the weapon comes up without changing how loud your aiming sounds to others.
-* A weapon taken right after another one keeps its own recoil: the profile is resolved through the
-  weapon in hands, and a swap without a game recalculation is refreshed once - never mid-burst.
-* Hipfire values of one weapon no longer show up on another one, and the burst length is no longer
-  left scaled up on the shared weapon template, so the pattern stops drifting.
-* `Set changes` applies the block of the stance you are in (hipfire included) and can no longer write
-  the previous weapon's sliders.
-* Turning the mod off restores vanilla immediately; out-of-range values in `weapons.json` are clamped,
-  a broken file is set aside as `.broken-<date>` instead of being overwritten, and every save keeps a
-  `weapons.json.bak`.
+- Two stances: `2. ADS recoil` and `3. Hipfire recoil`, ten settings each, switched automatically - even in the middle of a burst.
+- Presets `Vanilla`, `Soft`, `Balanced`, `Sharp`, `Laser` moved to `1. General` and fill both stances at once.
+- Hints under every option.
+- Fixed: a weapon no longer inherits the previous weapon's recoil, hipfire settings stay with their weapon, `Set changes` applies the stance you are in.
+- Fixed: dispersion and ergonomics now really do what the sliders say - the 2.0.2 build changed values the game does not read.
 
 ### 2.0.2
 * A weapon that was never configured now starts from the `Soft` preset as soon as you take it in

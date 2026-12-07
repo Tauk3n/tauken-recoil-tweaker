@@ -8,42 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Two stances**: `2. ADS recoil` and `3. Hipfire recoil` blocks with the same ten sliders, switched
-  automatically when the weapon is raised or lowered - also in the middle of a burst.
-- New presets next to `Vanilla` and `Soft`: `Balanced`, `Sharp` and `Laser`. A preset writes all ten
-  sliders of both blocks at once and is applied automatically to a weapon that was never configured.
-- Readable weapon names in `weapons.json` instead of the raw localization keys.
+- Two stances: `ADS recoil` and `Hipfire recoil` blocks with ten settings each. The game switches between them automatically when you raise or lower the weapon, including in the middle of a burst.
+- New presets `Balanced`, `Sharp` and `Laser` next to `Vanilla` and `Soft`. The preset list moved to `1. General` and fills both stances at once.
+- One-line hints under every option in F12.
 
 ### Changed
 
-- One settings page per purpose: the old `2. Weapon` and `3. Character` sections are gone, the preset
-  list lives in `1. General`, and `Set changes` sits at the bottom in its own `4. Apply` section.
-- Every option has a one-line hint; the two pattern sliders that did nothing useful (`Kick angle`,
-  `Settle step`) were removed.
-- `Soft` also shapes the burst now (`Climb length` 0.6, `Burst ramp` 0.7).
-- Settings stay in `BepInEx/config/tauken.recoil.tweaker.client.cfg`; profiles stay next to the plugin,
-  are written atomically and keep a `weapons.json.bak`.
+- Moving any slider switches the weapon to `Custom`, picking a preset switches it back.
+- F12 layout is now `1. General`, `2. ADS recoil`, `3. Hipfire recoil`, `4. Apply`.
 
 ### Fixed
 
-- `Dispersion` really widens the spread: barrel deviation for every shot and the pellet pattern of
-  shotguns. It was patching a method that the game never calls.
-- `Ergonomics` changes how fast the weapon comes up (the game derives aiming speed from the ergonomic
-  weight) without changing how loud your aiming sounds to other players.
-- A weapon taken right after another one keeps its own recoil: the profile is resolved through the
-  weapon in hands, and a swap that the game did not recalculate is refreshed once, never mid-burst.
-- Hipfire values of one weapon no longer show up on another one, and the burst length is no longer
-  left scaled on the shared weapon template, so the pattern stops drifting.
-- `Set changes` applies the block of the current stance (hipfire included) and can no longer write the
-  previous weapon's sliders into a freshly equipped one.
-- Turning the mod off restores vanilla behaviour immediately; out-of-range values in `weapons.json` are
-  clamped on load, a broken file is set aside as `weapons.json.broken-<date>` instead of being
-  overwritten, and a failure in a patch can no longer swallow game exceptions.
+- A weapon picked up right after firing another one no longer inherits the previous weapon's recoil, hipfire included.
+- Hipfire settings of one weapon no longer show up on another weapon.
+- `Set changes` applies the stance you are in and can no longer write the previous weapon's sliders into a weapon you just equipped.
+- Dispersion now really changes the spread, shotgun pellets included, and Ergonomics really changes how fast the weapon comes up. The 2.0.2 build changed values the game does not read at those places.
+- Ergonomics no longer changes how loud your aiming sounds to other players.
+- Turning the mod off restores vanilla values immediately. `weapons.json` is written atomically with a `.bak` copy, and a broken file is kept instead of being overwritten.
 
 ### Notes
 
-- Updating from 2.0.0 - 2.0.2: copy the files over, `weapons.json` is migrated automatically.
-- The `Presets`, `Kick angle` and `Settle step` keys left in the old `.cfg` are ignored.
+- Updating from 2.0.2: copy the files over your install. `weapons.json` keeps every profile and is migrated automatically.
 
 ## [2.0.2] - 2026-12-05
 

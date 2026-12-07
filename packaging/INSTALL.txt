@@ -1,6 +1,6 @@
 Tauken's Recoil Tweaker - 2.0.3 for SPT 4.1.6
 
-1. Updating from 2.0.0 - 2.1.0: just copy the files over, your weapons.json stays as it is.
+1. Updating from 2.0.0 - 2.0.2: just copy the files over, your weapons.json stays as it is.
    Coming from 1.0.0: delete BepInEx/plugins/TaukenRecoilTweakerClient/ and
    SPT_Runtime/user/mods/TaukenRecoilTweaker/ first.
 2. Copy the BepInEx folder from this archive into your SPT root.
@@ -12,4 +12,3 @@ Tauken's Recoil Tweaker - 2.0.3 for SPT 4.1.6
 
 No keybinds: everything is done inside the F12 window.
 Client side only: nothing is written to the item database, bots, loot and traders stay vanilla.
-
