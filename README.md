@@ -1,7 +1,8 @@
 # Tauken's Recoil Tweaker
 
-A client-side recoil tuner for **SPT 4.1.6**. It keeps a separate profile **per weapon** and
+A client-side recoil tuner for **SPT 5.0** (BepInEx 6, IL2CPP). It keeps a separate profile **per weapon** and
 applies it only to **your own** shots: bots, loot, traders and the item database stay vanilla.
+For SPT 4.1.6 use version 2.0.3.
 
 Nothing is written to the game database. Multipliers are borrowed around the local player's
 recoil calculations and restored immediately afterwards, so no item is left modified.
@@ -105,12 +106,13 @@ There are no keybinds: everything is done inside the F12 window.
 
 ## Installation
 
-1. Install **BepInEx 5.4.23.x** for SPT 4.1.6 (it ships with SPT).
-2. Copy the `BepInEx` folder from the archive over your SPT root, so that you get
+1. Use **SPT 5.0** — it already ships with **BepInEx 6 (IL2CPP)**.
+2. Copy the `BepInEx` folder from the archive over your SPT 5.0 root, so that you get
    `BepInEx/plugins/RecoilTweaker/RecoilTweaker.dll`.
-3. Remove the old `BepInEx/plugins/TaukenRecoilTweakerClient/` folder and the old
-   `SPT_Runtime/user/mods/TaukenRecoilTweaker/` folder if you had the previous version:
-   this build replaces them and uses the same plugin id.
+3. Coming from SPT 4.1.6: the mod lives in the same folder, so copy your
+   `BepInEx/plugins/RecoilTweaker/weapons.json` over — the profile format is unchanged.
+   If you still have the old `BepInEx/plugins/TaukenRecoilTweakerClient/` or
+   `SPT_Runtime/user/mods/TaukenRecoilTweaker/` folders, delete them.
 4. Start the game, press `F12`, open **Tauken's Recoil Tweaker**.
 
 No server-side component, no dependency on other mods.
@@ -126,8 +128,9 @@ The settings file in `BepInEx/config/` can be deleted too.
   the template fields, postfix restores them, a finalizer restores them on an exception as well.
   Both postfixes run with `HarmonyPriority(Priority.Last)`, so our multiplier is applied on top of
   whatever other recoil mods did.
-* `Weapon.GetBarrelDeviation` - postfix scales the spread value that the game adds to the shot
-  direction, which is what actually moves the bullet off the barrel axis.
+* `Weapon.GetBarrelDeviation(float durability)` - postfix scales the spread value that the game adds to the shot
+  direction, which is what actually moves the bullet off the barrel axis. In SPT 5.0 the
+  no-argument overload is inlined into its callers, so the overload that takes durability is patched.
 * `Player.FirearmController.WeaponModified` - postfix rewrites the cached pellet spread of shotguns.
 * `ProceduralWeaponAnimation.get_IntensityByAiming` - postfix scales the sight sway for the local player.
 * `Player.FirearmController.ErgonomicWeightFunc` - postfix scales the *ergonomic weight*
@@ -144,9 +147,14 @@ The settings file in `BepInEx/config/` can be deleted too.
   speed) after every weapon setup, because the game recreates it from the template and the global
   aiming config on each equip, mount, stock fold or mod install.
 * **Set changes** also triggers the game's own recoil recalculation, so the change is felt immediately.
-* `NewRecoilShotEffect.GetMultiplierByShotIndex` - postfix scales the burst ramp the game builds from
-  the shot index and `RecoilStableShotIndex` (`Clamp(index, 1, stable) / stable`) by a curve from
-  `1.0` to your `Burst ramp` value.
+* `NewRecoilShotEffect.AddRecoilForce` - postfix scales the burst multiplier that the game stores
+  in `HandRotationRecoil.MultiplayerByShotIndex` for the current shot
+  (`Clamp(shotIndex, 1, stable) / stable`) by a curve from `1.0` to your `Burst ramp` value.
+  In SPT 5.0 `GetMultiplierByShotIndex` itself is inlined, so the patch sits on its caller.
+* In SPT 5.0 (IL2CPP) every patch is installed through SPT's `ModulePatch` wrapper; direct
+  Harmony `PatchAll` is not used, reflection-only field access is replaced with the exposed
+  properties (`ShotgunDispersion`, `_aimingSpeed`, `_aimSwayBlender`, `_autoFireShotIndex`), and
+  the JSON profiles are read/written with `System.Text.Json`.
 * The shape fields (`RecoilStableIndexShot` for `Climb length`, `RecoilReturnPathOffsetHandRotation`
   for `Return curve`) are scaled inside the same borrow-and-restore prefix as the kick strengths, so
   the per-shot code simply uses the new values.
@@ -163,6 +171,15 @@ Every patch checks that the call belongs to the local player, so nothing leaks t
 * Profiles are read when the weapon is taken in hands, so the F12 menu always shows the weapon you are holding.
 
 ## Changelog
+
+### 3.0.0 (SPT 5.0)
+
+- Ported to SPT 5.0 (EFT 1.3.5, BepInEx 6, IL2CPP, .NET 10).
+- Patches installed through SPT's `ModulePatch`; no direct Harmony `PatchAll`.
+- Dispersion now patches `Weapon.GetBarrelDeviation(float)` (no-arg overload is inlined in 5.0).
+- Burst ramp moved to `NewRecoilShotEffect.AddRecoilForce` (`GetMultiplierByShotIndex` is inlined in 5.0).
+- Replaced reflection field access with the new properties; notifications use the 5-argument API.
+- Profiles serialized with `System.Text.Json`; `weapons.json` format is unchanged.
 
 ### 2.0.3
 

@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using BepInEx;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace RecoilTweaker
 {
@@ -257,6 +257,18 @@ namespace RecoilTweaker
 
         private static bool _loaded;
 
+        private static readonly JsonSerializerOptions ReadOptions = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true
+        };
+
+        private static readonly JsonSerializerOptions WriteOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true
+        };
+
         /// <summary>Profiles live next to the mod DLL, so the whole mod state is in one folder.</summary>
         private static string FilePath
         {
@@ -284,7 +296,7 @@ namespace RecoilTweaker
 
                 try
                 {
-                    file = JsonConvert.DeserializeObject<ProfileFile>(json);
+                    file = JsonSerializer.Deserialize<ProfileFile>(json, ReadOptions);
                 }
                 catch (Exception ex)
                 {
@@ -636,7 +648,7 @@ namespace RecoilTweaker
                     file.Weapons[pair.Key] = pair.Value;
                 }
 
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented);
+                string json = JsonSerializer.Serialize(file, WriteOptions);
                 string temp = FilePath + ".tmp";
 
                 // Write to a temporary file first and swap it in: a crash or a full disk in the

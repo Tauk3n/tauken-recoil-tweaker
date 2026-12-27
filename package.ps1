@@ -12,14 +12,14 @@
     The archive keeps forward slashes so it unpacks correctly on any OS.
 
 .EXAMPLE
-    .\package.ps1 -Version 2.0.3
+    .\package.ps1 -Version 3.0.0
 
 .EXAMPLE
-    .\package.ps1 -Version 2.0.3 -SkipBuild
+    .\package.ps1 -Version 3.0.0 -SkipBuild
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '2.0.3',
+    [string]$Version = '3.0.0',
     [switch]$SkipBuild,
     [string]$SPTDir
 )
@@ -43,7 +43,7 @@ Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE') -Force
 Copy-Item (Join-Path $root 'packaging\INSTALL.txt') (Join-Path $stage 'INSTALL.txt') -Force
 Copy-Item (Join-Path $root 'artifacts\RecoilTweaker.dll') (Join-Path $modDir 'RecoilTweaker.dll') -Force
 
-$zip = Join-Path $root "dist\TaukenRecoilTweaker-$Version.zip"
+$zip = Join-Path $root "dist\TaukenRecoilTweaker-$Version-SPT5.0.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
 Add-Type -AssemblyName System.IO.Compression

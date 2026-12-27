@@ -1,11 +1,12 @@
 <Project>
 
   <PropertyGroup>
-    <!-- Path to the SPT install. Override with -p:SPTDir=... or the SPT_DIR environment variable. -->
+    <!-- Path to the SPT 5.0 install. Override with -p:SPTDir=... or the SPT_DIR environment variable. -->
     <SPTDir Condition="'$(SPTDir)' == '' and '$(SPT_DIR)' != ''">$(SPT_DIR)</SPTDir>
-    <SPTDir Condition="'$(SPTDir)' == ''">C:\SPT</SPTDir>
+    <SPTDir Condition="'$(SPTDir)' == ''">D:\SPTushonka</SPTDir>
 
-    <SPTManagedDir>$(SPTDir)\EscapeFromTarkov_Data\Managed</SPTManagedDir>
+    <SPTInteropDir>$(SPTDir)\BepInEx\interop</SPTInteropDir>
+    <SPTPluginsDir>$(SPTDir)\BepInEx\plugins\sptushonka</SPTPluginsDir>
     <SPTBepInExCoreDir>$(SPTDir)\BepInEx\core</SPTBepInExCoreDir>
 
     <LangVersion>latest</LangVersion>

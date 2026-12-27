@@ -1,14 +1,16 @@
 using System;
-using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP;
 using Comfort.Common;
 using EFT;
 using EFT.Animations;
+using EFT.Animations.NewRecoil;
 using EFT.Animations.Recoil;
 using EFT.Communications;
 using EFT.InventoryLogic;
-using HarmonyLib;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace RecoilTweaker
@@ -21,11 +23,18 @@ namespace RecoilTweaker
     /// calculations, then everything is restored. Bots, loot and traders are not
     /// affected.
     /// </summary>
-    [BepInPlugin("tauken.recoil.tweaker.client", "Tauken's Recoil Tweaker", "2.0.3")]
-    public class Plugin : BaseUnityPlugin
+    [BepInPlugin(Guid, PluginName, Version)]
+    public class Plugin : BasePlugin
     {
+        internal const string Guid = "tauken.recoil.tweaker.client";
+        internal const string PluginName = "Tauken's Recoil Tweaker";
+        internal const string Version = "3.0.0";
+
         internal static Plugin Instance;
-        internal static BepInEx.Logging.ManualLogSource Log;
+
+        // BepInEx 6's BasePlugin has an instance property named Log. A static field with the
+        // same name would hide it, so it is reintroduced explicitly as the mod's shared logger.
+        internal static new BepInEx.Logging.ManualLogSource Log;
 
         /// <summary>Folder the mod DLL lives in (BepInEx/plugins/RecoilTweaker).</summary>
         internal static string PluginDirectory = ".";
@@ -92,13 +101,12 @@ namespace RecoilTweaker
             _stanceCacheProfile = null;
         }
 
-        private static System.Reflection.FieldInfo _shotgunDispersionField;
-        private static bool _shotgunDispersionLooked;
+        private ModRunner _runner;
 
-        private void Awake()
+        public override void Load()
         {
             Instance = this;
-            Log = Logger;
+            Log = base.Log;
 
             try
             {
@@ -221,11 +229,55 @@ namespace RecoilTweaker
 
             ProfileStore.EnsureLoaded();
 
-            Harmony harmony = new Harmony("tauken.recoil.tweaker.client");
-            harmony.PatchAll(System.Reflection.Assembly.GetExecutingAssembly());
+            // SPT 5.0 runs on IL2CPP: the runner is a managed class injected into the game's
+            // IL2CPP runtime, and its Update/OnDestroy are called by Unity like any other
+            // MonoBehaviour. It replaces the Update/OnDestroy methods of the old BepInEx 5 plugin.
+            try
+            {
+                Il2CppInjection.RegisterAll(typeof(Plugin).Assembly, Log);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] type injection failed: " + ex.Message);
+            }
+
+            _runner = AddComponent<ModRunner>();
+
+            EnablePatches();
 
             Log.LogInfo("[RecoilTweaker] loaded; per-weapon profiles in " +
                         System.IO.Path.Combine(PluginDirectory, "weapons.json"));
+        }
+
+        /// <summary>
+        /// Enables every patch explicitly. SPT 5.0 disables mods that call Harmony's PatchAll
+        /// directly; ModulePatch is its supported wrapper (it also reports missing targets and is
+        /// understood by the IL2CPP analyzer). A patch that cannot be installed is logged and
+        /// skipped so one changed game method does not take the whole mod down.
+        /// </summary>
+        private void EnablePatches()
+        {
+            EnablePatch(new Patches.NewShotRecoilPatch(), "NewShotRecoil");
+            EnablePatch(new Patches.OldShotRecoilPatch(), "OldShotRecoil");
+            EnablePatch(new Patches.BarrelDeviationPatch(), "BarrelDeviation");
+            EnablePatch(new Patches.ShotgunDispersionPatch(), "ShotgunDispersion");
+            EnablePatch(new Patches.SwayPatch(), "Sway");
+            EnablePatch(new Patches.ErgonomicsPatch(), "Ergonomics");
+            EnablePatch(new Patches.AimSpeedPatch(), "AimSpeed");
+            EnablePatch(new Patches.ConvergencePatch(), "Convergence");
+            EnablePatch(new Patches.BurstRampPatch(), "BurstRamp");
+        }
+
+        private static void EnablePatch(ModulePatch patch, string name)
+        {
+            try
+            {
+                patch.Enable();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] patch " + name + " not installed: " + ex.Message);
+            }
         }
 
         /// <summary>
@@ -266,7 +318,7 @@ namespace RecoilTweaker
         }
 
         /// <summary>Writes the F12 state to the .cfg (SaveOnConfigSet is off to avoid churn).</summary>
-        private void OnDestroy()
+        internal void SaveConfigOnShutdown()
         {
             try
             {
@@ -278,7 +330,25 @@ namespace RecoilTweaker
             }
         }
 
+        public override bool Unload()
+        {
+            SaveConfigOnShutdown();
+            return true;
+        }
+
         private void OnSettingChanged(object sender, SettingChangedEventArgs args)
+        {
+            try
+            {
+                HandleSettingChanged(args);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] setting change failed: " + ex.Message);
+            }
+        }
+
+        private void HandleSettingChanged(SettingChangedEventArgs args)
         {
             if (_suppress || args == null || args.ChangedSetting == null)
             {
@@ -341,7 +411,20 @@ namespace RecoilTweaker
             }
         }
 
-        private void Update()
+        /// <summary>Called by the injected runner every frame; exceptions must not escape into Unity.</summary>
+        internal void Tick()
+        {
+            try
+            {
+                TickCore();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] update failed: " + ex.Message);
+            }
+        }
+
+        private void TickCore()
         {
             if (Time.time < _nextPoll)
             {
@@ -419,7 +502,7 @@ namespace RecoilTweaker
                 return;
             }
 
-            if (!Enabled.Value || _loadedTemplateId == null || !ReferenceEquals(GetHeldWeapon(), weapon))
+            if (!Enabled.Value || _loadedTemplateId == null || !Equals(GetHeldWeapon(), weapon))
             {
                 _refreshAt = 0f;
 
@@ -480,10 +563,9 @@ namespace RecoilTweaker
                 ProceduralWeaponAnimation pwa = player == null ? null : player.ProceduralWeaponAnimation;
                 ShotEffector effector = pwa == null ? null : pwa.Shootingg;
                 IRecoilShotEffect effect = effector == null ? null : effector.CurrentRecoilEffect;
-                System.Reflection.FieldInfo indexField =
-                    effect == null ? null : AccessTools.Field(effect.GetType(), "_autoFireShotIndex");
+                NewRecoilShotEffect newEffect = effect == null ? null : effect.TryCast<NewRecoilShotEffect>();
 
-                return indexField != null && (int)indexField.GetValue(effect) > 1;
+                return newEffect != null && newEffect._autoFireShotIndex > 1;
             }
             catch
             {
@@ -494,12 +576,25 @@ namespace RecoilTweaker
         /// <summary>F12 drawer for "Set changes": a button, not a checkbox.</summary>
         private static void DrawApplyButton(ConfigEntryBase entry)
         {
-            if (GUILayout.Button("Set changes", GUILayout.ExpandWidth(true), GUILayout.Height(24f)))
+            try
             {
-                if (Instance != null)
+                GUILayoutOption[] options = new GUILayoutOption[]
                 {
-                    Instance.Commit();
+                    GUILayout.ExpandWidth(true),
+                    GUILayout.Height(24f)
+                };
+
+                if (GUILayout.Button("Set changes", options))
+                {
+                    if (Instance != null)
+                    {
+                        Instance.Commit();
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("[RecoilTweaker] apply button draw failed: " + ex.Message);
             }
         }
 
@@ -726,7 +821,7 @@ namespace RecoilTweaker
                 // repeated weapon/stance switches feel like the old numbers were mixed in.
                 pwa.UpdateWeaponVariables();
 
-                ApplyConvergence(pwa, effector, ((IWeapon)weapon).WeaponTemplate, profile);
+                ApplyConvergence(pwa, effector, weapon.Template, profile);
                 ApplyShotgunDispersion(controller, profile);
             }
             catch (Exception ex)
@@ -749,23 +844,6 @@ namespace RecoilTweaker
                     return;
                 }
 
-                if (!_shotgunDispersionLooked)
-                {
-                    _shotgunDispersionLooked = true;
-                    _shotgunDispersionField = AccessTools.Field(typeof(EFT.Player.FirearmController), "float_4");
-
-                    if (_shotgunDispersionField == null)
-                    {
-                        Log.LogWarning("[RecoilTweaker] FirearmController.float_4 not found; " +
-                                       "shotgun pellet spread is left vanilla");
-                    }
-                }
-
-                if (_shotgunDispersionField == null)
-                {
-                    return;
-                }
-
                 Weapon weapon = controller.Item;
 
                 if (weapon == null)
@@ -773,9 +851,11 @@ namespace RecoilTweaker
                     return;
                 }
 
-                float multiplier = profile != null && !profile.IsVanilla ? Mathf.Max(0f, profile.Dispersion) : 1f;
+                float multiplier = profile != null && !profile.IsVanilla ? MathUtil.Max(0f, profile.Dispersion) : 1f;
 
-                _shotgunDispersionField.SetValue(controller, weapon.TotalShotgunDispersion * multiplier);
+                // SPT 5.0 exposes the cached value as a real property instead of the old
+                // compiler-generated float_4 field, so no reflection is needed here any more.
+                controller.ShotgunDispersion = weapon.TotalShotgunDispersion * multiplier;
             }
             catch (Exception ex)
             {
@@ -813,10 +893,10 @@ namespace RecoilTweaker
                 }
 
                 float baseConvergence = pwa.Aiming != null ? pwa.Aiming.RecoilConvergenceMult : 1f;
-                float ours = profile != null ? Mathf.Max(0.01f, profile.Convergence) : 1f;
+                float ours = profile != null ? MathUtil.Max(0.01f, profile.Convergence) : 1f;
 
                 rotation.ReturnSpeed = template.RecoilReturnSpeedHandRotation *
-                                       Mathf.Max(0.01f, baseConvergence) *
+                                       MathUtil.Max(0.01f, baseConvergence) *
                                        ours;
 
             }
@@ -826,10 +906,6 @@ namespace RecoilTweaker
             }
         }
 
-        private static FieldInfo _aimingSpeedField;
-        private static FieldInfo _aimSwayBlenderField;
-        private static bool _aimingSpeedLooked;
-
         /// <summary>
         /// Aiming speed (how fast the weapon comes up) is not built from the ergonomic weight we
         /// patch for handling: ProceduralWeaponAnimation.UpdateWeaponVariables computes it as
@@ -837,6 +913,7 @@ namespace RecoilTweaker
         /// interpolated between the light and heavy weapon times by the weapon's TotalWeight.
         /// We rebuild exactly those two interpolations with the scaled stat and put the ratio of
         /// the old and new aiming time on top of the value the game just calculated.
+        /// In SPT 5.0 _aimingSpeed and _aimSwayBlender are real properties, not fields.
         /// </summary>
         internal static void ApplyAimSpeed(ProceduralWeaponAnimation pwa,
             EFT.Player.FirearmController controller, WeaponProfile profile)
@@ -854,55 +931,37 @@ namespace RecoilTweaker
                 return;
             }
 
-            if (!_aimingSpeedLooked)
-            {
-                _aimingSpeedLooked = true;
-                _aimingSpeedField = AccessTools.Field(typeof(ProceduralWeaponAnimation), "_aimingSpeed");
-                _aimSwayBlenderField = AccessTools.Field(typeof(ProceduralWeaponAnimation), "_aimSwayBlender");
-
-                if (_aimingSpeedField == null)
-                {
-                    Log.LogWarning("[RecoilTweaker] ProceduralWeaponAnimation._aimingSpeed not found; " +
-                                   "the ergonomics slider will not change aiming speed");
-                }
-            }
-
-            if (_aimingSpeedField == null)
-            {
-                return;
-            }
-
             float multiplier = profile != null && !profile.IsVanilla
-                ? Mathf.Max(0.05f, profile.Ergonomics)
+                ? MathUtil.Max(0.05f, profile.Ergonomics)
                 : 1f;
 
-            if (Mathf.Abs(multiplier - 1f) < 0.001f)
+            if (MathUtil.Abs(multiplier - 1f) < 0.001f)
             {
                 return;
             }
 
-            float weightFactor = Mathf.InverseLerp(aiming.LightWeight, aiming.HeavyWeight, weapon.TotalWeight);
-            float maxTime = Mathf.Lerp(aiming.MaxTimeLight, aiming.MaxTimeHeavy, weightFactor);
-            float minTime = Mathf.Lerp(aiming.MinTimeLight, aiming.MinTimeHeavy, weightFactor);
+            float weightFactor = MathUtil.InverseLerp(aiming.LightWeight, aiming.HeavyWeight, weapon.TotalWeight);
+            float maxTime = MathUtil.Lerp(aiming.MaxTimeLight, aiming.MaxTimeHeavy, weightFactor);
+            float minTime = MathUtil.Lerp(aiming.MinTimeLight, aiming.MinTimeHeavy, weightFactor);
 
-            float vanillaErgonomics = Mathf.Max(0f, controller.TotalErgonomics);
-            float timeOld = Mathf.Lerp(maxTime, minTime, ErgonomicsCurve(vanillaErgonomics / 100f));
-            float timeNew = Mathf.Lerp(maxTime, minTime,
-                ErgonomicsCurve(Mathf.Clamp01(vanillaErgonomics * multiplier / 100f)));
+            float vanillaErgonomics = MathUtil.Max(0f, controller.TotalErgonomics);
+            float timeOld = MathUtil.Lerp(maxTime, minTime, ErgonomicsCurve(vanillaErgonomics / 100f));
+            float timeNew = MathUtil.Lerp(maxTime, minTime,
+                ErgonomicsCurve(MathUtil.Clamp01(vanillaErgonomics * multiplier / 100f)));
 
             if (timeOld <= 0.0001f || timeNew <= 0.0001f)
             {
                 return;
             }
 
-            float speed = (float)_aimingSpeedField.GetValue(pwa) * Mathf.Clamp(timeOld / timeNew, 0.2f, 5f);
+            float speed = pwa._aimingSpeed * MathUtil.Clamp(timeOld / timeNew, 0.2f, 5f);
 
-            _aimingSpeedField.SetValue(pwa, speed);
+            pwa._aimingSpeed = speed;
 
             // The sway blender runs with SwayFalloff / aiming speed, so it has to follow the new speed.
-            if (_aimSwayBlenderField != null && speed > 0.0001f)
+            if (speed > 0.0001f)
             {
-                EFT.Player.ValueBlender blender = _aimSwayBlenderField.GetValue(pwa) as EFT.Player.ValueBlender;
+                EFT.Player.ValueBlender blender = pwa._aimSwayBlender;
 
                 if (blender != null)
                 {
@@ -913,7 +972,7 @@ namespace RecoilTweaker
 
         private static float ErgonomicsCurve(float normalized)
         {
-            normalized = Mathf.Clamp01(normalized);
+            normalized = MathUtil.Clamp01(normalized);
 
             return normalized >= 0.25f
                 ? 2f * normalized - normalized * normalized
@@ -961,14 +1020,14 @@ namespace RecoilTweaker
 
             // This is called for every shot and from the recoil/sway getters, so the string
             // allocation is cached per item instead of being repeated on every call.
-            if (ReferenceEquals(item, _lastItem) && _lastItemId != null)
+            if (Equals(item, _lastItem) && _lastItemId != null)
             {
                 return _lastItemId;
             }
 
             try
             {
-                string id = item.TemplateId.ToString();
+                string id = item.StringTemplateId;
                 _lastItem = item;
                 _lastItemId = id;
 
@@ -1176,7 +1235,7 @@ namespace RecoilTweaker
 
             EFT.Player player = MainPlayer();
 
-            return player != null && ReferenceEquals(player.HandsController, controller);
+            return player != null && Equals(player.HandsController, controller);
         }
 
         /// <summary>Human readable name stored in weapons.json (for the file, not for the UI).</summary>
@@ -1221,11 +1280,44 @@ namespace RecoilTweaker
             try
             {
                 NotificationManager.DisplayMessageNotification(message,
-                    ENotificationDurationType.Default, ENotificationIconType.Default, null);
+                    ENotificationDurationType.Default, ENotificationIconType.Default,
+                    new Il2CppSystem.Nullable<UnityEngine.Color>(), false);
             }
             catch
             {
                 // notifications are cosmetic, never let them break the shot pipeline
+            }
+        }
+    }
+
+    /// <summary>
+    /// Update/OnDestroy host for the IL2CPP build. Unity calls these messages on the injected
+    /// MonoBehaviour; everything the mod does per frame goes through Plugin.Tick so an exception
+    /// can never escape into the native game loop.
+    /// </summary>
+    public class ModRunner : MonoBehaviour
+    {
+        public ModRunner(IntPtr pointer) : base(pointer)
+        {
+        }
+
+        private void Update()
+        {
+            Plugin plugin = Plugin.Instance;
+
+            if (plugin != null)
+            {
+                plugin.Tick();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            Plugin plugin = Plugin.Instance;
+
+            if (plugin != null)
+            {
+                plugin.SaveConfigOnShutdown();
             }
         }
     }

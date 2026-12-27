@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-26
+
+### Changed
+
+- Ported to **SPT 5.0** (EFT 1.3.5, BepInEx 6, IL2CPP, .NET 10). For SPT 4.1.6 use 2.0.3.
+- Patches are installed through SPT's `ModulePatch` wrapper instead of `Harmony.PatchAll`; the
+  plugin uses `BasePlugin.Load` and an injected `MonoBehaviour` runner for `Update`/`OnDestroy`.
+- Dispersion patches `Weapon.GetBarrelDeviation(float)` — the no-argument overload is inlined in 5.0.
+- Burst ramp patches `NewRecoilShotEffect.AddRecoilForce` and scales
+  `HandRotationRecoil.MultiplayerByShotIndex` — `GetMultiplierByShotIndex` is inlined in 5.0.
+- Reflection fields replaced with the exposed properties (`ShotgunDispersion`, `_aimingSpeed`,
+  `_aimSwayBlender`, `_autoFireShotIndex`); item ids come from `StringTemplateId`.
+- Notifications use the 5-argument `NotificationManager.DisplayMessageNotification`.
+- Profiles are serialized with `System.Text.Json`; the `weapons.json` format is unchanged.
+
 ## [2.0.3] - 2026-12-07
 
 ### Added

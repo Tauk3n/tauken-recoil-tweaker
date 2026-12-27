@@ -6,6 +6,7 @@ using EFT.Animations.NewRecoil;
 using EFT.Animations.Recoil;
 using EFT.InventoryLogic;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace RecoilTweaker
@@ -28,6 +29,33 @@ namespace RecoilTweaker
             public bool Active;
         }
 
+        /// <summary>
+        /// Finds one declared method by exact name and parameter count. SPT 5.0 changed several
+        /// patch targets (new parameters, renamed properties), so the lookup is by shape instead
+        /// of a fragile overload list; declared-only matches what the old [HarmonyPatch] did.
+        /// </summary>
+        private static MethodBase MethodByName(Type type, string name, int parameterCount)
+        {
+            System.Collections.Generic.List<MethodInfo> methods = AccessTools.GetDeclaredMethods(type);
+
+            if (methods == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < methods.Count; i++)
+            {
+                MethodInfo method = methods[i];
+
+                if (method.Name == name && method.GetParameters().Length == parameterCount)
+                {
+                    return method;
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>Profile that currently applies, or null when there is nothing to do.</summary>
         private static WeaponProfile ProfileFor(EFT.Player.FirearmController controller)
         {
@@ -40,7 +68,7 @@ namespace RecoilTweaker
             // weapon, so the weapon actually in hands wins for the local player.
             Weapon held = Plugin.GetHeldWeapon();
 
-            return Plugin.ProfileFor(held ?? (Item)controller.Item);
+            return Plugin.ProfileFor(held ?? controller.Item);
         }
 
         internal static void ApplyTo(WeaponTemplate template, WeaponProfile profile, out ShotState state)
@@ -71,10 +99,10 @@ namespace RecoilTweaker
             // Pattern shape: for how many shots the barrel climbs, and how far it wanders off the
             // straight return path. Both are read once, when the game rebuilds the recoil
             // processes, so scaling the template here is enough.
-            if (Mathf.Abs(profile.ClimbLength - 1f) > 0.0005f)
+            if (MathUtil.Abs(profile.ClimbLength - 1f) > 0.0005f)
             {
-                template.RecoilStableIndexShot =
-                    Mathf.Clamp(Mathf.RoundToInt(state.StableIndex * profile.ClimbLength), 1, 30);
+                int stableIndex = MathUtil.RoundToInt(state.StableIndex * profile.ClimbLength);
+                template.RecoilStableIndexShot = MathUtil.ClampInt(stableIndex, 1, 30);
             }
 
             template.RecoilReturnPathOffsetHandRotation = state.ReturnOffset * profile.ReturnCurve;
@@ -99,21 +127,27 @@ namespace RecoilTweaker
             state.Active = false;
         }
 
-        [HarmonyPatch(typeof(NewRecoilShotEffect), "RecalculateRecoilParamsOnChangeWeapon")]
-        internal static class NewShotRecoilPatch
+        internal sealed class NewShotRecoilPatch : ModulePatch
         {
-            private static void Prefix(WeaponTemplate template, EFT.Player.FirearmController firearmController,
-                out ShotState __state)
+            protected override MethodBase GetTargetMethod()
             {
-                ApplyTo(template, ProfileFor(firearmController), out __state);
+                return MethodByName(typeof(NewRecoilShotEffect), "RecalculateRecoilParamsOnChangeWeapon", 7);
             }
 
+            [PatchPrefix]
+            private static void Prefix(WeaponTemplate __0, EFT.Player.FirearmController __2, out ShotState __state)
+            {
+                ApplyTo(__0, ProfileFor(__2), out __state);
+            }
+
+            [PatchPostfix]
             [HarmonyPriority(Priority.Last)]
             private static void Postfix(ref ShotState __state)
             {
                 Revert(ref __state);
             }
 
+            [PatchFinalizer]
             private static Exception Finalizer(Exception __exception, ref ShotState __state)
             {
                 Revert(ref __state);
@@ -124,21 +158,27 @@ namespace RecoilTweaker
             }
         }
 
-        [HarmonyPatch(typeof(OldRecoilShotEffect), "RecalculateRecoilParamsOnChangeWeapon")]
-        internal static class OldShotRecoilPatch
+        internal sealed class OldShotRecoilPatch : ModulePatch
         {
-            private static void Prefix(WeaponTemplate template, EFT.Player.FirearmController firearmController,
-                out ShotState __state)
+            protected override MethodBase GetTargetMethod()
             {
-                ApplyTo(template, ProfileFor(firearmController), out __state);
+                return MethodByName(typeof(OldRecoilShotEffect), "RecalculateRecoilParamsOnChangeWeapon", 7);
             }
 
+            [PatchPrefix]
+            private static void Prefix(WeaponTemplate __0, EFT.Player.FirearmController __2, out ShotState __state)
+            {
+                ApplyTo(__0, ProfileFor(__2), out __state);
+            }
+
+            [PatchPostfix]
             [HarmonyPriority(Priority.Last)]
             private static void Postfix(ref ShotState __state)
             {
                 Revert(ref __state);
             }
 
+            [PatchFinalizer]
             private static Exception Finalizer(Exception __exception, ref ShotState __state)
             {
                 Revert(ref __state);
@@ -150,7 +190,7 @@ namespace RecoilTweaker
         /// <summary>Profile that applies to this weapon instance, or null when it is not ours.</summary>
         private static WeaponProfile HeldProfile(Weapon weapon)
         {
-            if (weapon == null || !ReferenceEquals(Plugin.GetHeldWeapon(), weapon))
+            if (weapon == null || !Equals(Plugin.GetHeldWeapon(), weapon))
             {
                 return null;
             }
@@ -162,18 +202,25 @@ namespace RecoilTweaker
         /// The real spread of a bullet. FirearmController.Shot builds the shot direction as
         /// direction + Random.insideUnitSphere * (... * barrelDeviation * weaponSpread), so the
         /// value returned here is what decides how far the bullet wanders off the barrel axis.
-        /// Template.RecolDispersion is NOT used for that in 4.x, which is why scaling it did nothing.
+        /// Template.RecolDispersion is NOT used for that, which is why scaling it did nothing.
+        /// In SPT 5.0 the no-argument overload is inlined into GetBarrelDeviation(float), so the
+        /// float overload is patched instead: it is the one the game actually calls.
         /// </summary>
-        [HarmonyPatch(typeof(Weapon), "GetBarrelDeviation", new Type[] { })]
-        internal static class BarrelDeviationPatch
+        internal sealed class BarrelDeviationPatch : ModulePatch
         {
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(Weapon), "GetBarrelDeviation", 1);
+            }
+
+            [PatchPostfix]
             private static void Postfix(Weapon __instance, ref float __result)
             {
                 WeaponProfile profile = HeldProfile(__instance);
 
                 if (profile != null)
                 {
-                    __result *= Mathf.Max(0f, profile.Dispersion);
+                    __result *= MathUtil.Max(0f, profile.Dispersion);
                 }
             }
         }
@@ -182,9 +229,14 @@ namespace RecoilTweaker
         /// Shotguns keep a second spread channel: the game caches Item.TotalShotgunDispersion in
         /// FirearmController on every WeaponModified and uses it for the pellet pattern.
         /// </summary>
-        [HarmonyPatch(typeof(EFT.Player.FirearmController), "WeaponModified")]
-        internal static class ShotgunDispersionPatch
+        internal sealed class ShotgunDispersionPatch : ModulePatch
         {
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(EFT.Player.FirearmController), "WeaponModified", 0);
+            }
+
+            [PatchPostfix]
             private static void Postfix(EFT.Player.FirearmController __instance)
             {
                 if (!Plugin.IsLocal(__instance))
@@ -197,14 +249,19 @@ namespace RecoilTweaker
         }
 
         /// <summary>Sight sway: the getter returns the global value, we scale it per player.</summary>
-        [HarmonyPatch(typeof(ProceduralWeaponAnimation), "get_IntensityByAiming")]
-        internal static class SwayPatch
+        internal sealed class SwayPatch : ModulePatch
         {
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(ProceduralWeaponAnimation), "get_IntensityByAiming", 0);
+            }
+
+            [PatchPostfix]
             private static void Postfix(ProceduralWeaponAnimation __instance, ref float __result)
             {
                 EFT.Player player = Plugin.MainPlayer();
 
-                if (player == null || !ReferenceEquals(player.ProceduralWeaponAnimation, __instance))
+                if (player == null || !Equals(player.ProceduralWeaponAnimation, __instance))
                 {
                     return;
                 }
@@ -225,9 +282,14 @@ namespace RecoilTweaker
         /// scaling TotalErgonomics: the getter is also read by CalculateAimingSoundVolume,
         /// so patching it would silently change how loud your aiming is to other players.
         /// </summary>
-        [HarmonyPatch(typeof(EFT.Player.FirearmController), "ErgonomicWeightFunc")]
-        internal static class ErgonomicsPatch
+        internal sealed class ErgonomicsPatch : ModulePatch
         {
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(EFT.Player.FirearmController), "ErgonomicWeightFunc", 0);
+            }
+
+            [PatchPostfix]
             private static void Postfix(EFT.Player.FirearmController __instance, ref float __result)
             {
                 if (!Plugin.IsLocal(__instance))
@@ -242,11 +304,11 @@ namespace RecoilTweaker
                     return;
                 }
 
-                float vanillaErgonomics = Mathf.Max(0f, __instance.TotalErgonomics);
-                float tweakedErgonomics = Mathf.Max(0f, vanillaErgonomics * Mathf.Max(0.05f, profile.Ergonomics));
+                float vanillaErgonomics = MathUtil.Max(0f, __instance.TotalErgonomics);
+                float tweakedErgonomics = MathUtil.Max(0f, vanillaErgonomics * MathUtil.Max(0.05f, profile.Ergonomics));
 
-                float vanillaFactor = 1f - Mathf.Sqrt(vanillaErgonomics) / 25f;
-                float tweakedFactor = 1f - Mathf.Sqrt(tweakedErgonomics) / 25f;
+                float vanillaFactor = 1f - MathUtil.Sqrt(vanillaErgonomics) / 25f;
+                float tweakedFactor = 1f - MathUtil.Sqrt(tweakedErgonomics) / 25f;
 
                 if (vanillaFactor < 0.01f)
                 {
@@ -261,19 +323,25 @@ namespace RecoilTweaker
                 }
             }
         }
+
         /// <summary>
         /// Aiming speed: UpdateWeaponVariables rebuilds _aimingSpeed from TotalErgonomics and the
         /// weapon weight, independently of the ergonomic weight patched above. The postfix adds
         /// the ergonomics multiplier to that computed speed.
         /// </summary>
-        [HarmonyPatch(typeof(ProceduralWeaponAnimation), "UpdateWeaponVariables")]
-        internal static class AimSpeedPatch
+        internal sealed class AimSpeedPatch : ModulePatch
         {
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(ProceduralWeaponAnimation), "UpdateWeaponVariables", 0);
+            }
+
+            [PatchPostfix]
             private static void Postfix(ProceduralWeaponAnimation __instance)
             {
                 EFT.Player player = Plugin.MainPlayer();
 
-                if (player == null || !ReferenceEquals(player.ProceduralWeaponAnimation, __instance))
+                if (player == null || !Equals(player.ProceduralWeaponAnimation, __instance))
                 {
                     return;
                 }
@@ -286,7 +354,7 @@ namespace RecoilTweaker
                 // Same moment, same reason: the game just rebuilt the hand rotation process, so the
                 // configured return speed has to go back in. Doing it here (instead of a poll) means
                 // nothing ever recalculates the recoil while a burst is running.
-                WeaponTemplate template = held == null ? null : ((IWeapon)held).WeaponTemplate;
+                WeaponTemplate template = held == null ? null : held.Template;
 
                 if (template != null)
                 {
@@ -300,14 +368,19 @@ namespace RecoilTweaker
         /// from the template and the global aiming config on every weapon setup. It therefore has
         /// to be re-applied after each of those recalculations, not only when "Set changes" is used.
         /// </summary>
-        [HarmonyPatch(typeof(ProceduralWeaponAnimation), "InitWeaponData")]
-        internal static class ConvergencePatch
+        internal sealed class ConvergencePatch : ModulePatch
         {
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(ProceduralWeaponAnimation), "InitWeaponData", 4);
+            }
+
+            [PatchPostfix]
             private static void Postfix(ProceduralWeaponAnimation __instance)
             {
                 EFT.Player player = Plugin.MainPlayer();
 
-                if (player == null || !ReferenceEquals(player.ProceduralWeaponAnimation, __instance))
+                if (player == null || !Equals(player.ProceduralWeaponAnimation, __instance))
                 {
                     return;
                 }
@@ -326,42 +399,34 @@ namespace RecoilTweaker
                     return;
                 }
 
-                Plugin.ApplyConvergence(__instance, __instance.Shootingg, ((IWeapon)weapon).WeaponTemplate, profile);
+                Plugin.ApplyConvergence(__instance, __instance.Shootingg, weapon.Template, profile);
                 Plugin.NoteWeaponSetup(weapon);
             }
         }
 
         /// <summary>
-        /// Burst ramp. NewRecoilShotEffect.AddRecoilForce uses GetMultiplierByShotIndex() to grow
-        /// the kick of the automatic burst: it returns Clamp(shotIndex, 1, stableIndex)/stableIndex,
-        /// so the strength ramps linearly from 1/N to 1. We multiply that ramp by a curve from 1.0
-        /// to the profile's Burst value, which lets the burst either settle down (&lt; 1) or keep
-        /// building up (&gt; 1) without touching the single shot strength or the pattern fields.
+        /// Burst ramp. In SPT 4.x, NewRecoilShotEffect.AddRecoilForce stored
+        /// GetMultiplierByShotIndex() (= Clamp(shotIndex, 1, stableIndex)/stableIndex) into
+        /// HandRotationRecoil.MultiplayerByShotIndex, so scaling that stored value ramps the
+        /// kick of an automatic burst from 1.0 to the profile's Burst value without touching
+        /// the single shot strength or the pattern fields.
+        /// In SPT 5.0 GetMultiplierByShotIndex is inlined into AddRecoilForce, so the same
+        /// multiplication is done in a postfix of AddRecoilForce, right after the value is set.
         /// </summary>
-        [HarmonyPatch(typeof(NewRecoilShotEffect), "GetMultiplierByShotIndex")]
-        internal static class BurstRampPatch
+        internal sealed class BurstRampPatch : ModulePatch
         {
-            private static readonly FieldInfo ShotIndexField =
-                AccessTools.Field(typeof(NewRecoilShotEffect), "_autoFireShotIndex");
+            protected override MethodBase GetTargetMethod()
+            {
+                return MethodByName(typeof(NewRecoilShotEffect), "AddRecoilForce", 1);
+            }
 
-            private static readonly FieldInfo StableIndexField =
-                AccessTools.Field(typeof(NewRecoilShotEffect), "RecoilStableShotIndex");
-
-            private static readonly FieldInfo ControllerField =
-                AccessTools.Field(typeof(NewRecoilShotEffect), "_firearmController");
-
+            [PatchPostfix]
             [HarmonyPriority(Priority.Last)]
-            private static void Postfix(NewRecoilShotEffect __instance, ref float __result)
+            private static void Postfix(NewRecoilShotEffect __instance)
             {
                 try
                 {
-                    if (ShotIndexField == null || StableIndexField == null || ControllerField == null)
-                    {
-                        return;
-                    }
-
-                    EFT.Player.FirearmController controller =
-                        ControllerField.GetValue(__instance) as EFT.Player.FirearmController;
+                    EFT.Player.FirearmController controller = __instance._firearmController;
 
                     if (!Plugin.IsLocal(controller))
                     {
@@ -370,18 +435,24 @@ namespace RecoilTweaker
 
                     WeaponProfile profile = Plugin.ProfileFor(Plugin.GetHeldWeapon());
 
-                    if (profile == null || Mathf.Abs(profile.Burst - 1f) < 0.0005f)
+                    if (profile == null || MathUtil.Abs(profile.Burst - 1f) < 0.0005f)
                     {
                         return;
                     }
 
-                    int shotIndex = (int)ShotIndexField.GetValue(__instance);
-                    int stableIndex = (int)StableIndexField.GetValue(__instance);
+                    int shotIndex = __instance._autoFireShotIndex;
+                    int stableIndex = __instance.RecoilStableShotIndex;
+                    NewRotationRecoilProcess rotation = __instance.HandRotationRecoil;
 
-                    float t = stableIndex <= 1 ? 0f : Mathf.Clamp01((shotIndex - 1f) / (stableIndex - 1f));
-                    float burst = Mathf.Clamp(profile.Burst, 0.3f, 1.7f);
+                    if (rotation == null)
+                    {
+                        return;
+                    }
 
-                    __result *= Mathf.Lerp(1f, burst, t);
+                    float t = stableIndex <= 1 ? 0f : MathUtil.Clamp01((shotIndex - 1f) / (stableIndex - 1f));
+                    float burst = MathUtil.Clamp(profile.Burst, 0.3f, 1.7f);
+
+                    rotation.MultiplayerByShotIndex *= MathUtil.Lerp(1f, burst, t);
                 }
                 catch
                 {

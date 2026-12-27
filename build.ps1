@@ -3,9 +3,10 @@
     Builds Tauken's Recoil Tweaker (client-only BepInEx plugin).
 
 .DESCRIPTION
-    Requires the .NET SDK and a local SPT 4.1.6 install (the game assemblies are the
-    references). The SPT folder is taken from -SPTDir, else from the SPT_DIR environment
-    variable, else from the fallback in Directory.Build.props.
+    Requires the .NET 10 SDK and a local SPT 5.0 install launched at least once
+    (BepInEx\interop and BepInEx\plugins\sptushonka are the references). The SPT folder
+    is taken from -SPTDir, else from the SPT_DIR environment variable, else from the
+    fallback in Directory.Build.props.
 
 .EXAMPLE
     .\build.ps1 -SPTDir D:\SPT
